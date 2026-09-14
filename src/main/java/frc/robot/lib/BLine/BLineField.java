@@ -21,11 +21,16 @@ import org.wpilib.smartdashboard.Field2d;
  *
  * <pre>{@code
  * Field2d field = new Field2d();
- * SmartDashboard.putData("Field", field);
+ * TunableRegistry.publish("Field", field);
  *
  * BLineField.drawPath(field, scoreTwoPath);
  * BLineField.drawPath(field, "Leave", leavePath);
  * }</pre>
+ *
+ * <p>WPILib 2027 removed {@code SmartDashboard}. Publish the {@code Field2d}
+ * through {@code org.wpilib.tunable.TunableRegistry#publish} to keep it
+ * registered for the dashboard, or log a one-shot snapshot with
+ * {@code org.wpilib.telemetry.Telemetry#log}.
  *
  * <h2>How it renders (and why object names end in "Trajectory")</h2>
  * <p>Each {@code FieldObject2d} is published as a list of poses. Elastic decides
@@ -120,7 +125,7 @@ public final class BLineField {
         }
 
         int n = points.size();
-        Rotation2d previousRotation = Rotation2d.kZero;
+        Rotation2d previousRotation = Rotation2d.ZERO;
         for (int i = 0; i < n; i++) {
             Translation2d current = points.get(i);
             Translation2d next = findNextDistinctPoint(points, i);

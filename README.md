@@ -1,8 +1,8 @@
 <h1 align="center">BLine-Lib</h1>
 
 <p align="center">
-  <a href="BLine-Lib-2027.json"><img src="https://img.shields.io/badge/version-0.9.1--wpilib2027.alpha06.01-2563eb" alt="Compatibility version 0.9.1-wpilib2027.alpha06.01"></a>
-  <a href="BLine-Lib-2027.json"><img src="https://img.shields.io/badge/WPILib-2027.0.0--alpha--6-c1121f" alt="WPILib 2027.0.0 Alpha 6"></a>
+  <a href="BLine-Lib-2027.json"><img src="https://img.shields.io/badge/version-0.9.1--wpilib2027.alpha07.01-2563eb" alt="Compatibility version 0.9.1-wpilib2027.alpha07.01"></a>
+  <a href="BLine-Lib-2027.json"><img src="https://img.shields.io/badge/WPILib-2027.0.0--alpha--7-c1121f" alt="WPILib 2027.0.0 Alpha 7"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-0f766e" alt="BSD 3-Clause License"></a>
 </p>
 
@@ -12,7 +12,7 @@ built around practical tuning, quick iteration, and rapid empirical testing in
 time-constrained build-season environments.
 
 > [!IMPORTANT]
-> This is the `wpilib-2027` compatibility line for WPILib 2027.0.0-alpha-6 and
+> This is the `wpilib-2027` compatibility line for WPILib 2027.0.0-alpha-7 and
 > Commands v2. Read the [WPILib 2027 installation, migration, and validation
 > guide](WPILIB_2027.md) before using it. The `main` branch remains the stable
 > WPILib 2026 release line.
@@ -143,10 +143,12 @@ drawing a BLine path directly as a connected field object:
 ```java
 import frc.robot.lib.BLine.BLineField;
 import org.wpilib.smartdashboard.Field2d;
-import org.wpilib.smartdashboard.SmartDashboard;
+import org.wpilib.tunable.TunableRegistry;
 
 Field2d field = new Field2d();
-SmartDashboard.putData("Field", field);
+// WPILib 2027 removed SmartDashboard. TunableRegistry.publish keeps the Field2d
+// registered for the dashboard; Telemetry.log("Field", field) logs a snapshot.
+TunableRegistry.publish("Field", field);
 
 // Draw a planned path once. BLine assigns a stable unique field object name for
 // this path instance and returns it if you want to inspect it.

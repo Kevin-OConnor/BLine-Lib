@@ -283,7 +283,9 @@ class BLineCommandsTest {
             ClassLoader classLoader = BLineCommandsTest.class.getClassLoader();
             Class.forName("org.wpilib.hardware.hal.NotifierJNI", false, classLoader);
             Class.forName("org.wpilib.networktables.NetworkTableInstance", false, classLoader);
-            Class.forName("com.fasterxml.jackson.databind.ObjectMapper", false, classLoader);
+            // Alpha 7 replaced Jackson with avaje-jsonb; NetworkTables and telemetry
+            // initialization needs it on the runtime classpath.
+            Class.forName("io.avaje.jsonb.Jsonb", false, classLoader);
             return isLibraryOnPath("wpiHaljni") &&
                 isLibraryOnPath("ntcorejni") &&
                 isLibraryOnPath("wpinetjni") &&
