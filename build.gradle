@@ -111,6 +111,17 @@ if (project.hasProperty('onlylinuxarm64')
     test.enabled = false
 }
 
+// Rewrites the cross-language parity fixtures from the Java line, which is the
+// reference implementation. Deliberately not wired into `build`: the fixtures are
+// a contract, so regenerating them has to be an explicit act whose diff gets read.
+tasks.register('regenerateParityFixtures', JavaExec) {
+    description = 'Regenerates src/test/resources/parity from the Java implementation'
+    group = 'Verification'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'frc.robot.lib.BLine.LeafUtilityParityFixtureGenerator'
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+}
+
 // Ensure javadoc doesn't fail the build on warnings
 javadoc {
     options.addStringOption('Xdoclint:none', '-quiet')
@@ -178,6 +189,11 @@ model {
                 source {
                     srcDir 'src/test/native/cpp'
                     include '**/*.cpp'
+                }
+                // So the test translation units can share a support header rather
+                // than each redeclaring the FlippingUtil global-state guard.
+                exportedHeaders {
+                    srcDirs 'src/test/native/cpp'
                 }
             }
 

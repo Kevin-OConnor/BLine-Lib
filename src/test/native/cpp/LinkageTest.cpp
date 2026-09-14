@@ -6,7 +6,11 @@
 #include "bline/BLine.hpp"
 
 TEST_CASE("The test suite links against the BLine library", "[linkage]") {
-  // Placeholder coverage: its real job is to prove that the test suite compiles,
-  // links against the BLine component and runs on every published platform.
-  REQUIRE(bline::IsLinked());
+  // Deliberately reaches through the umbrella header and calls an out-of-line
+  // symbol from each translation unit in the library. Its real job is to prove
+  // that the suite compiles, links against the BLine component and runs on every
+  // published platform; a header-only assertion would prove none of that.
+  REQUIRE(bline::FlippingUtil::GetFieldSizeX() > 0.0);
+  REQUIRE(bline::ChassisRateLimiter::Limit({}, {}, 0.02, 4.0, 8.0, 5.0, 6.28)
+              .vx.value() == 0.0);
 }

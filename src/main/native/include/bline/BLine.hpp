@@ -4,24 +4,21 @@
 #pragma once
 
 /**
- * BLine-Lib, the C++ line.
+ * BLine-Lib, the C++ line: umbrella header.
  *
- * This is the Phase 1 placeholder library. It exists so that the vendordep, the
- * five-platform native build, the Catch2 suite and the dual-language publication
- * can all be proven end to end before any tracking code is ported. The real API
- * arrives in Phases 2-6; see CPP_PORT_PLAN.md.
+ * Including this pulls in every part of the library that has been ported so far.
+ * Robot code that only needs one piece should include that header directly;
+ * this exists so that a consumer verifying an install has one obvious thing to
+ * include.
  *
  * The namespace is `bline`, not the Java line's `frc.robot.lib.BLine`: vendordep
  * headers are installed into a shared include directory in the consuming robot
  * project and need a prefix that will not collide with the team's own code.
+ *
+ * Ported so far (CPP_PORT_PLAN.md phase 2): the leaf utilities. `Path`,
+ * `JsonUtils`, `FollowPath`, `BLineField` and `BLineCommands` arrive in phases
+ * 3-6.
  */
-namespace bline {
 
-/**
- * Returns true. Scaffolding: the only job of this symbol is to give the library a
- * translation unit and to let the test suite prove it linked against it on every
- * published platform. Phase 2 replaces it with the first ported utility.
- */
-bool IsLinked();
-
-}  // namespace bline
+#include "bline/ChassisRateLimiter.hpp"
+#include "bline/FlippingUtil.hpp"
