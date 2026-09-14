@@ -28,6 +28,29 @@ installation and Human acceptance, but it is not yet a GitHub Formal Release.
    `org.wpilib.commandsv2:commandsv2-java:2027.0.0-alpha-7`, then compile the
    robot project.
 
+Artifacts resolve from BLine's own Maven repository, served from the generated
+`maven` branch of this repository:
+
+```text
+https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/maven/
+```
+
+JitPack is no longer an install path for this line. JitPack cannot build or
+publish the native zips the C++ half needs, so the 2027 line publishes a real
+Maven tree instead. The coordinates changed with it:
+
+| Before | Now |
+| --- | --- |
+| `com.github.edanliahovetsky:BLine-Lib:v0.9.1-wpilib2027.alpha07.01` | `org.bline:BLine-Lib-java:0.9.1-wpilib2027.alpha07.01` |
+| (none) | `org.bline:BLine-Lib-cpp:0.9.1-wpilib2027.alpha07.01` |
+
+The leading `v` is gone from the dependency version because it was a JitPack tag
+reference, not a Maven version. The Git tag keeps its `v` prefix. This rename is
+breaking for anyone already consuming the 2027 line by Gradle coordinate; it is
+not breaking for anyone installing through the vendordep, which is the supported
+path. The 2027 line has no Formal Release yet, so this is the last point at
+which the rename is free.
+
 The manifest declares `wpilibYear` as `2027_alpha7`, matching the WPILib tooling
 identifier and local installation directory of the Alpha 7 release. Alpha 6
 required the mismatched `2027_alpha5` identifier; Alpha 7 does not, so the
@@ -38,9 +61,10 @@ one robot project.
 Alpha 7 vendordeps are not compatible with Alpha 6, so
 `v0.9.1-wpilib2027.alpha06.01` is superseded rather than supported in parallel.
 
-The current manifest resolves BLine-Lib from exact immutable tag
+The manifest resolves BLine-Lib at the exact immutable version
+`0.9.1-wpilib2027.alpha07.01`, published by CI from the Git tag
 `v0.9.1-wpilib2027.alpha07.01`. A separate Human acceptance pass installs this
-same tagged vendordep in a pristine project before any GitHub Formal Release is
+same vendordep in a pristine project before any GitHub Formal Release is
 authorized.
 
 ## Migrate from the stable line
@@ -98,17 +122,48 @@ that field as a version. A compatibility-only rebuild increments the final
 two-digit revision. A later WPILib alpha increments the two-digit alpha field.
 Failed candidate tags remain immutable, so a retry receives the next revision.
 
-Alpha and beta GitHub Releases are prereleases. A tag, JitPack build, or
-development-branch push alone is not a Formal Release.
+Alpha and beta GitHub Releases are prereleases. A tag, a CI publish to the
+`maven` branch, or a development-branch push alone is not a Formal Release.
+
+Java and C++ release together: one version, one tag, one vendordep manifest, one
+CI release job. A C++ build failure on any of the five published platforms blocks
+the Java release too. That coupling is deliberate, not incidental.
+
+## The C++ line
+
+The vendordep now declares `cppDependencies` alongside `javaDependencies` under
+the same UUID, so a single install serves both languages: GradleRIO resolves
+only the half matching the robot project's language.
+
+**The C++ library is a placeholder at this version.** It builds, links, tests and
+publishes for all five platforms (`linuxsystemcore`, `linuxarm64`, `linuxx86-64`,
+`windowsx86-64`, `osxuniversal`) and exposes exactly one function,
+`bline::IsLinked()`, from `<bline/BLine.hpp>`. It exists to prove the build and
+release plumbing. No path-following API is ported yet; see `CPP_PORT_PLAN.md` for
+the phase schedule.
+
+C++ robot projects should not adopt this line for path following yet. Installing
+the vendordep in a C++ project is useful right now only as an acceptance check
+that the manifest and the Maven repository resolve.
+
+The C++ headers install under the `bline/` prefix rather than the Java line's
+`frc.robot.lib.BLine` package path, because vendordep headers land in a shared
+include directory in the robot project and need a prefix that will not collide
+with team code.
 
 ## Validation evidence
 
 Both maintained lines run parity tests through BLine's public API using real
 path JSON and the real Commands v2 scheduler. The coverage includes field
-geometry and flipping, constraints, and defaults. GitHub Actions also runs
-`build publishToMavenLocal` on pushes and pull requests: Java 17 with WPILib
-2026 on `main`, and Java 25 with WPILib Alpha 7 on `wpilib-2027`. These
-informational workflows are not required protection checks.
+geometry and flipping, constraints, and defaults.
+
+GitHub Actions builds `main` with Java 17 and WPILib 2026. On `wpilib-2027` it
+runs the dual-language build on every push and pull request: Java 25 and WPILib
+Alpha 7 plus the native library and its Catch2 suite, across all five published
+platforms, followed by a combine job that fails the run if any platform is
+missing from the merged Maven tree. A release tag additionally publishes that
+tree to the `maven` branch. These workflows are informational, not required
+protection checks.
 
 The Alpha 6 candidate's pre-publication compatibility dependency was compiled
 from exact source commit `4dd378b77a0ec73d4c89efb752756728d138801a` in a clean
@@ -122,7 +177,12 @@ stopped output exactly `0`. It recorded 82 samples over 1.592 seconds.
 That RobotCode evidence was produced against Alpha 6 and does **not** carry over
 to `v0.9.1-wpilib2027.alpha07.01`. The Alpha 7 candidate currently has the
 library's own test suite green on `2027.0.0-alpha-7` and nothing more; its
-clean-consumer compile and RobotCode run are outstanding. The Tagged candidate
+clean-consumer compile and RobotCode run are outstanding.
+
+The C++ half adds a second outstanding acceptance pass: installing this
+vendordep in a pristine WPILib 2027 **C++** robot project, compiling against
+`<bline/BLine.hpp>`, and deploying to Systemcore hardware. Neither language's
+acceptance pass has been run against Alpha 7. The Tagged candidate
 is verified separately through its exact public coordinate before Human
 acceptance.
 

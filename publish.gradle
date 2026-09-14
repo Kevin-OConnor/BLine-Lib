@@ -1,0 +1,197 @@
+// Publication configuration, forked from wpilibsuite/vendor-template branch 2027.
+//
+// Divergences from upstream, all deliberate:
+//   * No JNI driver component, so no `-driver` artifact or jniDependencies.
+//   * The java publication uses `from components.java` rather than a bare `artifact
+//     jar`, so the published POM keeps its dependency block. PublicationMetadataTest
+//     asserts that consumers still receive Commands v2 transitively.
+//   * BLine-Lib-2027.json is a literal, consumer-facing manifest served straight from
+//     the branch, not a ${version} template, because that same file is what consumers
+//     install by raw URL and it can never contain unexpanded placeholders.
+//   * Gradle Module Metadata is disabled so the per-platform Maven trees that CI
+//     merges cannot disagree about which artifacts a module contains.
+apply plugin: 'maven-publish'
+
+ext.licenseFile = files("$rootDir/LICENSE")
+
+def vendordepFile = "BLine-Lib-2027.json"
+
+def pubVersion = project.version.toString()
+
+def artifactGroupId = project.group.toString()
+def baseArtifactId = 'BLine-Lib'
+
+def outputsFolder = file("$buildDir/outputs")
+
+def versionFile = file("$outputsFolder/version.txt")
+
+def zipBaseName = "_GROUP_org_bline_ID_${baseArtifactId}-cpp_CLS"
+
+task outputVersions() {
+    description = 'Prints the version of this build to a file for downstream packaging'
+    group = 'Build'
+    outputs.files(versionFile)
+
+    doFirst {
+        buildDir.mkdir()
+        outputsFolder.mkdir()
+    }
+
+    doLast {
+        versionFile.write pubVersion
+    }
+}
+
+task libraryBuild() {}
+
+build.dependsOn outputVersions
+
+task copyAllOutputs(type: Copy) {
+    destinationDir = file("$buildDir/allOutputs")
+    from versionFile
+    dependsOn outputVersions
+}
+
+build.dependsOn copyAllOutputs
+copyAllOutputs.dependsOn outputVersions
+
+ext.addTaskToCopyAllOutputs = { task ->
+    copyAllOutputs.dependsOn task
+    copyAllOutputs.inputs.file task.archiveFile
+    copyAllOutputs.from task.archiveFile
+}
+
+task cppHeadersZip(type: Zip) {
+    destinationDirectory = outputsFolder
+    archiveBaseName = zipBaseName
+    archiveClassifier = "headers"
+
+    from(licenseFile) {
+        into '/'
+    }
+
+    from('src/main/native/include') {
+        into '/'
+    }
+}
+
+task cppSourceZip(type: Zip) {
+    destinationDirectory = outputsFolder
+    archiveBaseName = zipBaseName
+    archiveClassifier = "sources"
+
+    from(licenseFile) {
+        into '/'
+    }
+
+    from('src/main/native/cpp') {
+        into '/'
+    }
+}
+
+build.dependsOn cppHeadersZip
+addTaskToCopyAllOutputs(cppHeadersZip)
+build.dependsOn cppSourceZip
+addTaskToCopyAllOutputs(cppSourceZip)
+
+addTaskToCopyAllOutputs(jar)
+
+// The manifest is copied verbatim: it is the same file consumers install from the
+// branch, so it must never contain unexpanded placeholders.
+task vendordepJson(type: Copy) {
+    description = 'Stages the vendordep json file for publication.'
+    group = 'Build'
+    from vendordepFile
+    into "$buildDir/repos/"
+}
+
+task vendordepJsonZip(type: Zip) {
+    destinationDirectory = outputsFolder
+    archiveBaseName = "vendordepJson"
+
+    from("$buildDir/repos/$vendordepFile") {
+        into '/'
+    }
+    dependsOn vendordepJson
+}
+
+addTaskToCopyAllOutputs(vendordepJsonZip)
+build.dependsOn vendordepJsonZip
+
+libraryBuild.dependsOn build
+
+def releasesRepoUrl = "$buildDir/repos/releases"
+
+publishing {
+    repositories {
+        maven {
+            url = releasesRepoUrl
+        }
+    }
+}
+
+task cleanReleaseRepo(type: Delete) {
+    delete releasesRepoUrl
+}
+
+tasks.matching { it != cleanReleaseRepo }.all { it.dependsOn cleanReleaseRepo }
+
+tasks.withType(GenerateModuleMetadata).configureEach {
+    enabled = false
+}
+
+model {
+    publishing {
+        def taskList = createComponentZipTasks($.components, ['BLine'], zipBaseName, Zip, project, includeStandardZipFormat)
+
+        publications {
+            cpp(MavenPublication) {
+                taskList.each {
+                    artifact it
+                }
+                artifact cppHeadersZip
+                artifact cppSourceZip
+
+                artifactId = "${baseArtifactId}-cpp"
+                groupId = artifactGroupId
+                version = pubVersion
+            }
+
+            java(MavenPublication) {
+                // Keeps the dependency block in the published POM, unlike the template.
+                from components.java
+
+                artifactId = "${baseArtifactId}-java"
+                groupId = artifactGroupId
+                version = pubVersion
+
+                pom {
+                    name = 'BLine-Lib'
+                    description = 'A path following library for FRC robots'
+                    url = 'https://github.com/edanliahovetsky/BLine-Lib'
+
+                    licenses {
+                        license {
+                            name = 'BSD 3-Clause License'
+                            url = 'https://opensource.org/licenses/BSD-3-Clause'
+                        }
+                    }
+                }
+            }
+
+            vendordep(MavenPublication) {
+                artifact vendordepJsonZip
+
+                artifactId = "${baseArtifactId}-vendordep"
+                groupId = artifactGroupId
+                version = pubVersion
+            }
+        }
+    }
+}
+
+// Declared by name, not by reference: the publication tasks above are created by
+// model rules, so they do not exist yet when the scripts are evaluated.
+tasks.named('test') {
+    dependsOn 'generatePomFileForJavaPublication'
+}

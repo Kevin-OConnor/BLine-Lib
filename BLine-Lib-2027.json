@@ -5,7 +5,7 @@
     "wpilibYear": "2027_alpha7",
     "uuid": "4b7270e9-4e8d-4e7b-8cf0-5805f12c3c7d",
     "mavenUrls": [
-        "https://jitpack.io"
+        "https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/maven/"
     ],
     "jsonUrl": "https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/wpilib-2027/BLine-Lib-2027.json",
     "conflictsWith": [
@@ -17,9 +17,9 @@
     ],
     "javaDependencies": [
         {
-            "groupId": "com.github.edanliahovetsky",
-            "artifactId": "BLine-Lib",
-            "version": "v0.9.1-wpilib2027.alpha07.01"
+            "groupId": "org.bline",
+            "artifactId": "BLine-Lib-java",
+            "version": "0.9.1-wpilib2027.alpha07.01"
         },
         {
             "groupId": "org.wpilib.commandsv2",
@@ -28,5 +28,22 @@
         }
     ],
     "jniDependencies": [],
-    "cppDependencies": []
+    "cppDependencies": [
+        {
+            "groupId": "org.bline",
+            "artifactId": "BLine-Lib-cpp",
+            "version": "0.9.1-wpilib2027.alpha07.01",
+            "libName": "BLine",
+            "headerClassifier": "headers",
+            "sharedLibrary": false,
+            "skipInvalidPlatforms": true,
+            "binaryPlatforms": [
+                "windowsx86-64",
+                "linuxarm64",
+                "linuxx86-64",
+                "linuxsystemcore",
+                "osxuniversal"
+            ]
+        }
+    ]
 }

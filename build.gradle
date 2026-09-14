@@ -1,10 +1,55 @@
+// BLine-Lib dual-language build.
+//
+import org.wpilib.toolchain.*
+import org.gradle.internal.os.OperatingSystem
+
 plugins {
+    id 'cpp'
     id 'java-library'
-    id 'maven-publish'
+    id 'google-test'
+    id 'org.wpilib.WPILibRepositoriesPlugin' version '2027.0.0'
+    id 'org.wpilib.NativeUtils' version '2027.14.3'
+    id 'org.wpilib.GradleJni' version '2027.0.0'
+    id 'org.wpilib.GradleVsCode' version '2027.0.0'
 }
 
-group = 'com.github.edanliahovetsky'
-version = '0.9.1'
+// The release version. BLine-Lib-2027.json carries the same version literal and is
+// the file consumers install from the branch; Vendordep2027Test asserts the manifest's
+// two halves agree with each other.
+group = 'org.bline'
+version = '0.9.1-wpilib2027.alpha07.01'
+
+ext {
+    wpilibVersion = "2027.0.0-alpha-7"
+    // Alpha 7 replaced Jackson with avaje-jsonb across wpimath/wpilibj/tunables.
+    // This is the version WPILib 2027 Alpha 7 itself ships.
+    avajeJsonbVersion = "3.14"
+}
+
+// A local, not an ext property: inside a JavaCompile configuration closure the name
+// javaVersion resolves against the task and yields a JavaVersion, not an int.
+var javaVersion = 25
+
+repositories {
+    maven {
+        url = "${System.getProperty('user.home')}/wpilib/2027_alpha7/maven"
+    }
+    mavenCentral()
+
+    // WPILib Maven repository. Alpha 7 publishes to artifactory/release, not
+    // artifactory/release-2027, which stops at Alpha 6.
+    maven {
+        url = "https://frcmaven.wpi.edu/artifactory/release/"
+    }
+}
+if (project.hasProperty('releaseMode')) {
+    wpilibRepositories.addAllReleaseRepositories(project)
+} else {
+    wpilibRepositories.addAllDevelopmentRepositories(project)
+}
+
+// Native platform configuration (all five published platforms).
+apply from: 'config.gradle'
 
 java {
     sourceCompatibility = JavaVersion.VERSION_25
@@ -13,125 +58,73 @@ java {
     withJavadocJar()
 }
 
-repositories {
-    maven {
-        url = "${System.getProperty('user.home')}/wpilib/2027_alpha7/maven"
-    }
-    mavenCentral()
-    
-    // WPILib Maven repository. Alpha 7 publishes to artifactory/release, not
-    // artifactory/release-2027, which stops at Alpha 6.
-    maven {
-        url = "https://frcmaven.wpi.edu/artifactory/release/"
-    }
-}
-
-ext {
-    wpiVersion = "2027.0.0-alpha-7"
-    // Alpha 7 replaced Jackson with avaje-jsonb across wpimath/wpilibj/tunables.
-    // This is the version WPILib 2027 Alpha 7 itself ships.
-    avajeJsonbVersion = "3.14"
-}
-
-configurations {
-    wpilibTestNatives
-}
-
 dependencies {
     // WPILib dependencies
-    implementation "org.wpilib.wpilibj:wpilibj-java:${wpiVersion}"
-    api "org.wpilib.commandsv2:commandsv2-java:${wpiVersion}"
-    implementation "org.wpilib.wpimath:wpimath-java:${wpiVersion}"
-    implementation "org.wpilib.wpiutil:wpiutil-java:${wpiVersion}"
-    implementation "org.wpilib.wpiunits:wpiunits-java:${wpiVersion}"
+    implementation "org.wpilib.wpilibj:wpilibj-java:${wpilibVersion}"
+    api "org.wpilib.commandsv2:commandsv2-java:${wpilibVersion}"
+    implementation "org.wpilib.wpimath:wpimath-java:${wpilibVersion}"
+    implementation "org.wpilib.wpiutil:wpiutil-java:${wpilibVersion}"
+    implementation "org.wpilib.wpiunits:wpiunits-java:${wpilibVersion}"
     // Field2d implements TelemetryLoggable and ComplexTunable as of Alpha 7; it is
     // no longer Sendable/NTSendable. wpilibj declares no transitive dependencies, so
     // its supertypes must be on the compile classpath explicitly.
     // Note the package/artifact mismatch: package org.wpilib.tunable, artifact tunables-java.
-    compileOnly "org.wpilib.telemetry:telemetry-java:${wpiVersion}"
-    compileOnly "org.wpilib.tunables:tunables-java:${wpiVersion}"
-    testCompileOnly "org.wpilib.telemetry:telemetry-java:${wpiVersion}"
-    testCompileOnly "org.wpilib.tunables:tunables-java:${wpiVersion}"
-    
+    compileOnly "org.wpilib.telemetry:telemetry-java:${wpilibVersion}"
+    compileOnly "org.wpilib.tunables:tunables-java:${wpilibVersion}"
+    testCompileOnly "org.wpilib.telemetry:telemetry-java:${wpilibVersion}"
+    testCompileOnly "org.wpilib.tunables:tunables-java:${wpilibVersion}"
+
     // JSON Simple for path loading
     implementation "com.googlecode.json-simple:json-simple:1.1.1"
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
-    testImplementation "org.wpilib.hal:hal-java:${wpiVersion}"
-    testRuntimeOnly "org.wpilib.telemetry:telemetry-java:${wpiVersion}"
-    testRuntimeOnly "org.wpilib.tunables:tunables-java:${wpiVersion}"
-    testRuntimeOnly "org.wpilib.ntcore:ntcore-java:${wpiVersion}"
-    testRuntimeOnly "org.wpilib.wpinet:wpinet-java:${wpiVersion}"
+    testImplementation "org.wpilib.hal:hal-java:${wpilibVersion}"
+    testRuntimeOnly "org.wpilib.telemetry:telemetry-java:${wpilibVersion}"
+    testRuntimeOnly "org.wpilib.tunables:tunables-java:${wpilibVersion}"
+    testRuntimeOnly "org.wpilib.ntcore:ntcore-java:${wpilibVersion}"
+    testRuntimeOnly "org.wpilib.wpinet:wpinet-java:${wpilibVersion}"
     testRuntimeOnly "io.avaje:avaje-jsonb:${avajeJsonbVersion}"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
     testRuntimeOnly "us.hebi.quickbuf:quickbuf-runtime:1.4"
 }
 
-def currentOperatingSystem = org.gradle.internal.os.OperatingSystem.current()
-def wpilibNativeClassifier = currentOperatingSystem.isMacOsX()
-    ? "osxuniversal"
-    : currentOperatingSystem.isWindows()
-        ? "windowsx86-64"
-        : "linuxx86-64"
-def wpilibNativeSharedPath = currentOperatingSystem.isMacOsX()
-    ? "osx/universal/shared"
-    : currentOperatingSystem.isWindows()
-        ? "windows/x86-64/shared"
-        : "linux/x86-64/shared"
-def wpilibTestNativeDir = layout.buildDirectory.dir("wpilib-test-natives")
-
-dependencies {
-    wpilibTestNatives "org.wpilib.hal:hal-cpp:${wpiVersion}:${wpilibNativeClassifier}@zip"
-    wpilibTestNatives "org.wpilib.datalog:datalog-cpp:${wpiVersion}:${wpilibNativeClassifier}@zip"
-    wpilibTestNatives "org.wpilib.wpiutil:wpiutil-cpp:${wpiVersion}:${wpilibNativeClassifier}@zip"
-    wpilibTestNatives "org.wpilib.ntcore:ntcore-cpp:${wpiVersion}:${wpilibNativeClassifier}@zip"
-    wpilibTestNatives "org.wpilib.wpinet:wpinet-cpp:${wpiVersion}:${wpilibNativeClassifier}@zip"
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = javaVersion
 }
 
-tasks.register('extractWpilibTestNatives', Copy) {
-    from {
-        configurations.wpilibTestNatives.collect { zipTree(it) }
+test {
+    useJUnitPlatform()
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    // PublicationMetadataTest asserts on the generated POM; the task that writes it is
+    // created by the model rules in publish.gradle, so the wiring lives there.
+    testLogging {
+        events "failed"
+        exceptionFormat = "full"
     }
-    into wpilibTestNativeDir
-    duplicatesStrategy = DuplicatesStrategy.INCLUDE
 }
 
-// Configuration for JitPack
-publishing {
-    publications {
-        maven(MavenPublication) {
-            from components.java
-            
-            groupId = 'com.github.edanliahovetsky'
-            artifactId = 'BLine-Lib'
-            version = project.version
-            
-            pom {
-                name = 'BLine-Lib'
-                description = 'A path following library for FRC robots'
-                url = 'https://github.com/edanliahovetsky/BLine-Lib'
-                
-                licenses {
-                    license {
-                        name = 'BSD 3-Clause License'
-                        url = 'https://opensource.org/licenses/BSD-3-Clause'
-                    }
-                }
-            }
-        }
-    }
+// Cross-compile-only CI jobs cannot execute JVM tests for the target platform.
+if (project.hasProperty('onlylinuxarm64')
+    || project.hasProperty('onlywindowsarm64')
+    || project.hasProperty('onlylinuxsystemcore')) {
+    test.enabled = false
 }
 
 // Ensure javadoc doesn't fail the build on warnings
 javadoc {
     options.addStringOption('Xdoclint:none', '-quiet')
     failOnError = false
+    options {
+        links "https://docs.oracle.com/en/java/javase/$javaVersion/docs/api/",
+              'https://github.wpilib.org/allwpilib/docs/release/java/'
+    }
 }
 
 // Auto-copy javadoc to docs/ for GitHub Pages hosting
-task copyJavadocToDocs(type: Copy) {
+tasks.register('copyJavadocToDocs', Copy) {
     dependsOn javadoc
-    from "${buildDir}/docs/javadoc"
+    from layout.buildDirectory.dir("docs/javadoc")
     into "${projectDir}/docs"
     // Preserve existing files like GIFs
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
@@ -139,14 +132,89 @@ task copyJavadocToDocs(type: Copy) {
 
 // GitHub Pages remains stable-only; compatibility artifacts still include the Javadoc jar.
 
-tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8'
+// ---------------------------------------------------------------------------
+// Native library
+// ---------------------------------------------------------------------------
+
+nativeUtils {
+    exportsConfigs {
+        // Main library is just default empty. This will export everything.
+        BLine {
+        }
+    }
 }
 
-test {
-    useJUnitPlatform()
-    dependsOn tasks.named('extractWpilibTestNatives')
-    dependsOn tasks.named('generatePomFileForMavenPublication')
-    jvmArgs '--enable-native-access=ALL-UNNAMED'
-    systemProperty 'java.library.path', "${layout.buildDirectory.get().asFile}/wpilib-test-natives/${wpilibNativeSharedPath}"
+ext.getCurrentArch = {
+    return NativePlatforms.desktop
+}
+
+def systemArch = getCurrentArch()
+
+model {
+    components {
+        BLine(NativeLibrarySpec) {
+            sources {
+                cpp {
+                    source {
+                        srcDirs 'src/main/native/cpp'
+                        include '**/*.cpp'
+                    }
+                    exportedHeaders {
+                        srcDirs 'src/main/native/include'
+                    }
+                }
+            }
+
+            nativeUtils.useRequiredLibrary(it, 'wpilib_shared')
+        }
+    }
+    testSuites {
+        // WPILib 2027 drives its native tests through the Gradle `google-test`
+        // plugin's test-suite model but links Catch2, matching both allwpilib and
+        // vendor-template. See CPP_PORT_PLAN.md for why the plan's "GoogleTest"
+        // wording does not match the framework actually wired here.
+        BLineTest {
+            sources.cpp {
+                source {
+                    srcDir 'src/test/native/cpp'
+                    include '**/*.cpp'
+                }
+            }
+
+            binaries.all {
+                def arch = it.targetPlatform.name
+                // Debug, matching vendor-template: the Java suite runs against debug
+                // WPILib natives so a JNI-level crash is debuggable. Note that these
+                // carry a 'd' suffix on the core libraries (wpiutild.dll, not
+                // wpiutil.dll) while the JNI shims keep undecorated names;
+                // BLineCommandsTest's runtime probe accounts for both spellings.
+                if (systemArch == arch && it.buildType.name == 'debug') {
+                    def filePath = it.tasks.install.installDirectory.get().toString() + File.separatorChar + 'lib'
+                    // Replaces the hand-rolled wpilibTestNatives extraction the Java
+                    // line used before Phase 1: the native test install directory
+                    // already contains the WPILib shared libraries the JNI tests load.
+                    test.dependsOn it.tasks.install
+                    test.systemProperty 'java.library.path', filePath
+                    test.environment 'LD_LIBRARY_PATH', filePath
+                    test.environment 'DYLD_LIBRARY_PATH', filePath
+                    if (OperatingSystem.current().isWindows()) {
+                        // Divergence from vendor-template, which points test.workingDir at
+                        // this directory instead. BLine's Java tests read repo-relative
+                        // files (BLine-Lib-2027.json, build/publications/...), so the
+                        // working directory must stay at the project root and Windows DLL
+                        // lookup goes through PATH instead.
+                        test.environment 'PATH', filePath + File.pathSeparator + System.getenv('PATH')
+                    }
+                }
+            }
+
+            nativeUtils.useRequiredLibrary(it, "wpilib_shared", "catch2_static")
+        }
+    }
+}
+
+apply from: 'publish.gradle'
+
+wrapper {
+    gradleVersion = '9.4.1'
 }

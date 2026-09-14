@@ -1,2 +1,8 @@
-rootProject.name = 'BLine-Lib'
+pluginManagement {
+    repositories {
+        mavenLocal()
+        gradlePluginPortal()
+    }
+}
 
+rootProject.name = 'BLine-Lib'

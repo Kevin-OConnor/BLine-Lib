@@ -295,11 +295,28 @@ class BLineCommandsTest {
         }
     }
 
+    /**
+     * Reports whether a WPILib native library is present on {@code java.library.path}.
+     *
+     * <p>The Gradle build points the Java suite at the <em>debug</em> native test install
+     * so that a JNI-level crash is debuggable. WPILib's debug artifacts suffix their core
+     * libraries with {@code d} — {@code wpiutild.dll}, {@code libwpiutild.so} — while the
+     * JNI shims keep undecorated names in both build types. Both spellings are accepted so
+     * this probe is correct whichever install the build is pointed at; checking only the
+     * undecorated name silently skips every scheduler test against a debug install.
+     */
     private static boolean isLibraryOnPath(String libraryName) {
+        // System.mapLibraryName applies the platform prefix and extension, so appending
+        // the debug suffix to the bare name yields libwpiutild.so / wpiutild.dll.
         String mappedLibraryName = System.mapLibraryName(libraryName);
+        String mappedDebugLibraryName = System.mapLibraryName(libraryName + "d");
         String[] libraryPaths = System.getProperty("java.library.path", "").split(java.io.File.pathSeparator);
         for (String libraryPath : libraryPaths) {
-            if (!libraryPath.isBlank() && Files.exists(Path.of(libraryPath, mappedLibraryName))) {
+            if (libraryPath.isBlank()) {
+                continue;
+            }
+            if (Files.exists(Path.of(libraryPath, mappedLibraryName))
+                || Files.exists(Path.of(libraryPath, mappedDebugLibraryName))) {
                 return true;
             }
         }

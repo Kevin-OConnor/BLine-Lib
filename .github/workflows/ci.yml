@@ -1,31 +1,200 @@
-name: Test and Package
+name: Build and Publish
 
+# Lockstep release: one tag drives one job chain producing the Java jar, the C++
+# headers / sources / binaries for all five platforms, and the vendordep manifest.
+# A C++ build failure on any platform blocks the Java release too (CPP_PORT_PLAN.md
+# decision 3).
 on:
   pull_request:
     branches: [wpilib-2027]
   push:
     branches: [wpilib-2027]
+    tags: ['v*']
 
 permissions:
   contents: read
 
 jobs:
-  test-and-package:
-    runs-on: ubuntu-latest
+  validation:
+    name: Validation
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: gradle/actions/wrapper-validation@v4
 
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
+  # Linux platforms build inside the WPILib cross containers, which supply the
+  # GCC 14 / C++23 toolchain. The runner image only hosts the container, so
+  # ubuntu-24.04 here is not the compiler that CPP_PORT_PLAN.md section 3 is talking about.
+  build-docker:
+    needs: [validation]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - container: wpilib/systemcore-cross-debian:trixie
+            artifact-name: SystemCore
+            build-options: "-Ponlylinuxsystemcore"
+          - container: wpilib/aarch64-cross-debian:trixie
+            artifact-name: Arm64
+            build-options: "-Ponlylinuxarm64"
+          - container: wpilib/systemcore-cross-debian:trixie
+            artifact-name: Linux
+            build-options: ""
+    name: Build - ${{ matrix.artifact-name }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.container }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Mark the workspace safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build and publish to the staging Maven tree
+        run: ./gradlew build publish ${{ matrix.build-options }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maven-${{ matrix.artifact-name }}
+          path: build/repos/releases
+
+  # The Windows leg REQUIRES Visual Studio 2026 (MSVC toolset 14.51 or newer). Alpha 7's
+  # prebuilt catch2.lib was compiled with 14.51.36231 and calls STL vectorization helpers
+  # (__std_find_last_not_ch_pos_1 and friends) that exist in no VS 2022 toolset, so the
+  # native test executable cannot link on an older image.
+  #
+  # The label must be windows-2025-vs2026, NOT windows-2025: those are two distinct live
+  # images. windows-2025 still ships Visual Studio Enterprise 2022 17.14 and would fail
+  # this link. There is no windows-2026 label at all, and windows-latest is ambiguous
+  # while the VS 2026 migration is in flight. vendor-template@2027 still says
+  # windows-2025, which is why its Windows leg cannot be building the Catch2 suite.
+  build-host:
+    needs: [validation]
+    env:
+      MACOSX_DEPLOYMENT_TARGET: 13.3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025-vs2026
+            artifact-name: Win64
+            architecture: x64
+          - os: macos-15
+            artifact-name: macOS
+            architecture: aarch64
+    name: Build - ${{ matrix.artifact-name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: 25
+          architecture: ${{ matrix.architecture }}
+      - name: Build and publish to the staging Maven tree
+        run: ./gradlew build publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maven-${{ matrix.artifact-name }}
+          path: build/repos/releases
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+  combine:
+    name: Combine and gate
+    needs: [build-docker, build-host]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: maven-*
+          path: downloaded
+      - name: Merge the per-platform Maven trees
+        run: |
+          mkdir -p maven
+          for tree in downloaded/*/; do
+            rsync -a "$tree" maven/
+          done
+          find maven -type f | sort
+      - name: Gate the release on all five platforms
+        run: |
+          set -uo pipefail
+          cpp_files=$(find maven -type f -path '*/org/bline/BLine-Lib-cpp/*' -name '*.zip')
+          if [ -z "$cpp_files" ]; then
+            echo "::error::No BLine-Lib-cpp artifacts were published at all."
+            exit 1
+          fi
+          missing=0
+          # Classifiers are <platform>, <platform>debug, <platform>static and
+          # <platform>staticdebug; requiring the prefix keeps this gate honest without
+          # hard-coding which of those NativeUtils emits for a given binary.
+          for platform in linuxsystemcore linuxarm64 linuxx86-64 windowsx86-64 osxuniversal; do
+            if ! printf '%s\n' "$cpp_files" | grep -q -- "-${platform}"; then
+              echo "::error::No C++ binaries for ${platform}. A release is invalid unless all five platforms built."
+              missing=1
+            fi
+          done
+          for classifier in headers sources; do
+            if ! printf '%s\n' "$cpp_files" | grep -q -- "-${classifier}.zip"; then
+              echo "::error::Missing the C++ ${classifier} zip."
+              missing=1
+            fi
+          done
+          for artifact in BLine-Lib-java BLine-Lib-vendordep; do
+            if [ -z "$(find maven -type d -path "*/org/bline/${artifact}/*")" ]; then
+              echo "::error::Missing required artifact group: ${artifact}"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Maven
+          path: maven
 
-      - name: Build, test, and publish to Maven local
-        run: ./gradlew build publishToMavenLocal --no-daemon
+  publish-maven:
+    name: Publish to the maven branch
+    needs: [combine]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: Maven
+          path: ${{ runner.temp }}/maven
+      - name: Push the Maven tree to the maven branch
         env:
-          GRADLE_OPTS: -Dmaven.repo.local=${{ runner.temp }}/m2
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin maven >/dev/null 2>&1; then
+            git fetch origin maven
+            git checkout -B maven origin/maven
+          else
+            git checkout --orphan maven
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          # Artifacts are additive: older released versions must keep resolving.
+          rsync -a "${RUNNER_TEMP}/maven/" .
+          cat > README.md <<'README'
+          # BLine-Lib Maven repository
+
+          Generated branch. Do not edit by hand; CI overwrites it on every release tag.
+          It is served to GradleRIO as a plain Maven repository over raw.githubusercontent:
+
+              https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/maven/
+
+          Install BLine through the vendordep manifest, not by adding this URL by hand.
+          README
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Maven tree unchanged; nothing to push."
+          else
+            git commit -m "release: publish ${TAG} to the Maven tree"
+            git push origin maven
+          fi

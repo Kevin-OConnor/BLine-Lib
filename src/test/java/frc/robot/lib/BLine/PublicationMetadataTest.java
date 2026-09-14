@@ -13,7 +13,7 @@ class PublicationMetadataTest {
     void publishedPomExposesCommandsV2TransitivelyToConsumers() throws Exception {
         var document = DocumentBuilderFactory.newInstance()
             .newDocumentBuilder()
-            .parse(Path.of("build/publications/maven/pom-default.xml").toFile());
+            .parse(Path.of("build/publications/java/pom-default.xml").toFile());
         NodeList dependencies = document.getElementsByTagName("dependency");
 
         for (int index = 0; index < dependencies.getLength(); index++) {

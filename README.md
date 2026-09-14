@@ -41,6 +41,13 @@ dependency provenance, Commands v2 requirement, and migration steps. The
 immutable compatibility tag exists for Human acceptance, but no GitHub Formal
 Release exists yet.
 
+This line no longer installs from JitPack. Artifacts come from BLine's own Maven
+repository and the coordinate is now `org.bline:BLine-Lib-java`; the manifest
+also declares a C++ half, `org.bline:BLine-Lib-cpp`. The C++ library is a
+build-and-release placeholder at this version and carries no path-following API
+yet — see [WPILIB_2027.md](WPILIB_2027.md#the-c-line) and
+[CPP_PORT_PLAN.md](CPP_PORT_PLAN.md).
+
 ## Quick Start
 
 For BLine API setup after the compatibility vendordep is installed, see the
@@ -182,6 +189,26 @@ Read the **[full white paper](https://docs.google.com/document/d/1Tc87YKWHtsEMEv
 
 ```bash
 ./gradlew build
+```
+
+This builds both languages: the Java library and its JUnit suite, and the native
+`BLine` library and its Catch2 suite for every platform the local toolchain can
+target. It needs JDK 25 and the WPILib 2027 Alpha 7 C++ toolchain.
+
+**On Windows this requires Visual Studio 2026** (MSVC toolset 14.51 or newer), or
+its Build Tools with the x64 C++ workload. Visual Studio 2022 is not sufficient
+at any patch level: Alpha 7's prebuilt `catch2.lib` was compiled with MSVC
+14.51 and calls standard-library helpers that no VS 2022 toolset provides, so the
+native test executable will not link. The `BLine` library itself compiles and
+links fine under VS 2022 — only its own test binary does not — so consuming
+BLine is unaffected; this is a requirement for building BLine from source.
+
+The native sources live in `src/main/native/{cpp,include}` and
+`src/test/native/cpp`; no Java source moved. Cross-compiling a single platform,
+as CI does:
+
+```bash
+./gradlew build -Ponlylinuxsystemcore
 ```
 
 ### API Reference
