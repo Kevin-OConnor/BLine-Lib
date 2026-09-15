@@ -540,12 +540,13 @@ TEST_CASE("Convenience constructors use the current global defaults",
               .has_value());
 }
 
-TEST_CASE("Asking for global constraints that were never loaded throws",
-          "[path]") {
+TEST_CASE("Omitting global constraints falls back to config.json", "[path]") {
   GlobalConstraintsGuard guard;
 
-  // Java would fall through to JsonUtils here. Until phase 4 ports it, the
-  // constructor says so rather than resolving everything against zeros.
+  // std::nullopt means "read them from <deploy>/autos/config.json", matching the
+  // Java line. There is no deploy directory under the test working directory, so
+  // the load fails and the failure propagates rather than silently resolving
+  // every constraint against zeros. JsonUtilsTest covers the succeeding case.
   REQUIRE_THROWS_AS(
       (Path{{TranslationTarget{0.0, 0.0}}, std::nullopt, std::nullopt}),
       std::runtime_error);

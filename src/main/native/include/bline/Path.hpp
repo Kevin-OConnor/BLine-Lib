@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -39,10 +40,9 @@
  * `std::get_if` in the tracking loop longer. The one Java field that changes
  * spelling is `t_ratio`, which becomes `tRatio` to match the surrounding style.
  *
- * Not yet ported, arriving in later phases (see CPP_PORT_PLAN.md):
- *   - The JSON-loading constructors, `Path(File, String)` and `Path(String)`,
- *     and the `config.json` fallback for global constraints. Phase 4.
- *   - `FollowPath`, which consumes everything here. Phase 5.
+ * JSON loading lives in `bline/JsonUtils.hpp`; the two constructors below that
+ * take file names are thin wrappers over it. `FollowPath`, which consumes
+ * everything here, arrives in phase 5 (see CPP_PORT_PLAN.md).
  */
 namespace bline {
 
@@ -460,9 +460,10 @@ class Path {
    * @param pathElements The elements defining the path.
    * @param constraints Path-specific constraints; `std::nullopt` means none.
    * @param defaultGlobalConstraints The global defaults to install and resolve
-   *     against. `std::nullopt` asks for them to be loaded from `config.json`,
-   *     which is phase 4 work and currently throws.
-   * @throws std::runtime_error if `defaultGlobalConstraints` is empty.
+   *     against. `std::nullopt` loads them from
+   *     `<JsonUtils::ProjectRoot()>/config.json`.
+   * @throws std::runtime_error if `defaultGlobalConstraints` is empty and
+   *     `config.json` cannot be read or parsed.
    */
   Path(std::vector<PathElement> pathElements,
        std::optional<PathConstraints> constraints,
@@ -476,6 +477,26 @@ class Path {
 
   /** Creates a path with its own constraints, using the current global defaults. */
   Path(PathConstraints constraints, std::vector<PathElement> pathElements);
+
+  /**
+   * Loads a path from `<autosDir>/paths/<pathFileName>.json`.
+   *
+   * Note the extension is appended for you, matching the Java line: pass
+   * `"myPath"`, not `"myPath.json"`. `JsonUtils::LoadPath` is the overload that
+   * takes the full file name.
+   *
+   * @throws std::runtime_error if the path or its `config.json` cannot be read
+   *     or parsed.
+   */
+  Path(const std::filesystem::path& autosDir, std::string_view pathFileName);
+
+  /**
+   * Loads a path from `<JsonUtils::ProjectRoot()>/paths/<pathFileName>.json`.
+   *
+   * @throws std::runtime_error if the path or its `config.json` cannot be read
+   *     or parsed.
+   */
+  explicit Path(std::string_view pathFileName);
 
   /** Whether this path passed validation and can be followed. */
   bool IsValid() const { return m_isValid; }

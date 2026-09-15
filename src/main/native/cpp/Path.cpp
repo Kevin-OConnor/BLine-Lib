@@ -12,6 +12,7 @@
 
 #include "bline/Alerts.hpp"
 #include "bline/FlippingUtil.hpp"
+#include "bline/JsonUtils.hpp"
 
 namespace bline {
 
@@ -214,15 +215,11 @@ Path::Path(std::vector<PathElement> pathElements,
       m_pathConstraints{constraints ? std::move(*constraints)
                                     : PathConstraints{}} {
   if (!defaultGlobalConstraints) {
-    // Java falls back to JsonUtils.loadGlobalConstraints(PROJECT_ROOT) here and
-    // wraps any failure in a RuntimeException. JsonUtils is phase 4; until then
-    // the defaults have to be supplied explicitly, and saying so is better than
-    // resolving every constraint against silent zeros.
-    throw std::runtime_error{
-        "Path was constructed without default global constraints. Loading them "
-        "from config.json is not yet ported (CPP_PORT_PLAN.md phase 4); pass "
-        "them to the constructor or call Path::SetDefaultGlobalConstraints "
-        "first."};
+    // Java's fallback: read them from the deploy directory's config.json, and
+    // let a failure propagate rather than resolving every constraint against
+    // silent zeros.
+    defaultGlobalConstraints =
+        JsonUtils::LoadGlobalConstraints(JsonUtils::ProjectRoot());
   }
 
   // Java assigns the parameter to its private static field, so every
@@ -241,6 +238,18 @@ Path::Path(std::vector<PathElement> pathElements, PathConstraints constraints)
 
 Path::Path(PathConstraints constraints, std::vector<PathElement> pathElements)
     : Path{std::move(pathElements), std::move(constraints), LoadGlobals()} {}
+
+Path::Path(const std::filesystem::path& autosDir, std::string_view pathFileName)
+    : Path{JsonUtils::LoadPath(autosDir, std::string{pathFileName} + ".json")} {
+  // Java copies the loaded path's elements and constraints into a fresh object
+  // and re-runs validation. Copying the loaded path outright is equivalent --
+  // it was just built by the same constructor, so its flipped flag is false and
+  // its valid flag is whatever re-validating would produce -- and it avoids
+  // emitting the validation diagnostic twice for one load.
+}
+
+Path::Path(std::string_view pathFileName)
+    : Path{JsonUtils::ProjectRoot(), pathFileName} {}
 
 void Path::ValidatePathEndpoints() {
   if (m_pathElements.empty()) {
