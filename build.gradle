@@ -1,10 +1,18 @@
 // BLine-Lib dual-language build.
 //
+// Forked from wpilibsuite/vendor-template branch 2027 (Phase 1 of CPP_PORT_PLAN.md).
+// The Java line keeps every dependency and behavior Phase 0 validated on
+// 2027.0.0-alpha-7; the native half is currently a placeholder library that
+// exists to prove the five-platform build, the native test suite, and the
+// dual-language publication before any real C++ is ported.
 import org.wpilib.toolchain.*
 import org.gradle.internal.os.OperatingSystem
+import org.wpilib.nativeutils.dependencies.WPISharedMavenDependency
 
 plugins {
     id 'cpp'
+    // java-library, not the template's plain `java`: BLine exposes Commands v2 on its
+    // public API, and PublicationMetadataTest asserts consumers get it transitively.
     id 'java-library'
     id 'google-test'
     id 'org.wpilib.WPILibRepositoriesPlugin' version '2027.0.0'
@@ -50,6 +58,35 @@ if (project.hasProperty('releaseMode')) {
 
 // Native platform configuration (all five published platforms).
 apply from: 'config.gradle'
+
+// Commands v2 for C++, which NativeUtils does not know about.
+//
+// A gap in WPILib's own scaffolding rather than a choice: native-utils 2027.14.3
+// defines dependency sets for wpilibc, wpimath, ntcore, hal and the rest, but
+// none for commandsv2. A C++ vendordep that exposes a Command -- which BLine's
+// FollowPath is -- has to declare it by hand.
+//
+// It lives here rather than in config.gradle because an applied script cannot
+// resolve plugin classes in an `import`, and the container needs the concrete
+// subtype to know what to create.
+//
+// Note commandsv2-cpp publishes shared binaries only. There are no `static`
+// classifiers, so this cannot be a WPIStaticMavenDependency, and a consuming
+// robot program links the commands runtime dynamically the way it already does
+// for wpilibc.
+nativeUtils {
+    nativeDependencyContainer {
+        commandsv2_shared(WPISharedMavenDependency) {
+            groupId = 'org.wpilib.commandsv2'
+            artifactId = 'commandsv2-cpp'
+            headerClassifier = 'headers'
+            sourceClassifier = 'sources'
+            ext = 'zip'
+            version = wpilibVersion
+            targetPlatforms = nativeUtils.wpi.platforms.allPlatforms
+        }
+    }
+}
 
 java {
     sourceCompatibility = JavaVersion.VERSION_25
@@ -118,7 +155,7 @@ tasks.register('regenerateParityFixtures', JavaExec) {
     description = 'Regenerates src/test/resources/parity from the Java implementation'
     group = 'Verification'
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'frc.robot.lib.BLine.LeafUtilityParityFixtureGenerator'
+    mainClass = 'frc.robot.lib.BLine.ParityFixtures'
     jvmArgs '--enable-native-access=ALL-UNNAMED'
 }
 
@@ -161,6 +198,10 @@ ext.getCurrentArch = {
 
 def systemArch = getCurrentArch()
 
+// Captured out here because inside a model rule `tasks` resolves to the binary's
+// own task collection, not the project's.
+def regenerateParityFixturesTask = tasks.named('regenerateParityFixtures')
+
 model {
     components {
         BLine(NativeLibrarySpec) {
@@ -176,7 +217,9 @@ model {
                 }
             }
 
-            nativeUtils.useRequiredLibrary(it, 'wpilib_shared')
+            // commandsv2_shared is declared by hand in config.gradle; NativeUtils
+            // has no dependency set for it. FollowPath is a wpi::cmd::Command.
+            nativeUtils.useRequiredLibrary(it, 'wpilib_shared', 'commandsv2_shared')
         }
     }
     testSuites {
@@ -206,6 +249,18 @@ model {
                 // BLineCommandsTest's runtime probe accounts for both spellings.
                 if (systemArch == arch && it.buildType.name == 'debug') {
                     def filePath = it.tasks.install.installDirectory.get().toString() + File.separatorChar + 'lib'
+                    // The fixture generator loads paths through JsonUtils, whose static
+                    // initializer asks Filesystem for the deploy directory and so needs
+                    // the HAL native on the library path exactly as the test task does.
+                    regenerateParityFixturesTask.configure { generator ->
+                        generator.dependsOn it.tasks.install
+                        generator.systemProperty 'java.library.path', filePath
+                        generator.environment 'LD_LIBRARY_PATH', filePath
+                        generator.environment 'DYLD_LIBRARY_PATH', filePath
+                        if (OperatingSystem.current().isWindows()) {
+                            generator.environment 'PATH', filePath + File.pathSeparator + System.getenv('PATH')
+                        }
+                    }
                     // Replaces the hand-rolled wpilibTestNatives extraction the Java
                     // line used before Phase 1: the native test install directory
                     // already contains the WPILib shared libraries the JNI tests load.
@@ -224,7 +279,7 @@ model {
                 }
             }
 
-            nativeUtils.useRequiredLibrary(it, "wpilib_shared", "catch2_static")
+            nativeUtils.useRequiredLibrary(it, "wpilib_shared", "commandsv2_shared", "catch2_static")
         }
     }
 }
