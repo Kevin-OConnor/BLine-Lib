@@ -1,0 +1,35 @@
+---
+
+# ProjectRoot() and the autosDir overloads deal in std::filesystem::path; see
+# the same note in Path.yml.
+extra_includes:
+- pybind11/stl/filesystem.h
+
+defaults:
+  subpackage: json_utils
+
+functions:
+  ProjectRoot:
+
+  LoadPath:
+    overloads:
+      const std::filesystem::path&, std::string_view:
+      std::string_view:
+      # wpi::util::json comes through wpiutil's json type caster, so this
+      # overload accepts an already-parsed Python object (dict, list, ...).
+      const wpi::util::json&, const DefaultGlobalConstraints&:
+
+  LoadPathFromJsonString:
+  ParsePathComponents:
+  LoadGlobalConstraints:
+  ParseDefaultGlobalConstraints:
+  FallbackGlobalConstraints:
+
+classes:
+  bline::JsonUtils::ParsedPathComponents:
+    attributes:
+      elements:
+      constraints:
+      defaultGlobalConstraints:
+    methods:
+      ToPath:

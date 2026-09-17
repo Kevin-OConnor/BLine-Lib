@@ -1,0 +1,21 @@
+---
+
+defaults:
+  subpackage: bline_field
+
+functions:
+  # `field` is a wpi::Field2d*, which is wpilib.Field2d in Python -- the same
+  # object a robot program already puts on SmartDashboard. The C++ throws
+  # std::invalid_argument on a null field, which arrives in Python as ValueError.
+  DrawPath:
+    overloads:
+      wpi::Field2d*, const Path&:
+      wpi::Field2d*, std::string_view, const Path&:
+
+  # The auto-name registry keys on addresses and is never collected, which is
+  # the documented C++ divergence from Java's WeakHashMap. That makes this more
+  # important from Python than from C++: a Path built in a loop or a test is
+  # exactly the temporary whose address gets reused.
+  ClearAutoNames:
+
+  ToPoses:

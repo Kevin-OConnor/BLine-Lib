@@ -1,0 +1,411 @@
+---
+
+extra_includes:
+# Path's file-loading constructors take std::filesystem::path. Without this
+# include pybind11 has no caster for it, the parameter shows up as a raw C++
+# type in the generated stubs, and a call from Python fails at runtime.
+- pybind11/stl/filesystem.h
+# Used by the __repr__ implementations below.
+- format
+
+functions:
+  PathElementTypeName:
+
+classes:
+  # ---------------------------------------------------------------------------
+  # Constraints attached to resolved elements
+  #
+  # These are aggregates: C++ builds them with brace initialization and they
+  # have no declared constructors, so semiwrap binds only the implicit default
+  # one. A keyword constructor per struct is added by hand below, because
+  # `WaypointConstraint{4.0, 6.0, 540.0, 720.0}` is how the C++ documentation
+  # spells these and seven-line attribute assignment is not an equivalent.
+  # Trailing arguments default exactly where the C++ member initializers do.
+  # ---------------------------------------------------------------------------
+  bline::WaypointConstraint:
+    attributes:
+      maxVelocityMetersPerSec:
+      maxAccelerationMetersPerSec2:
+      maxVelocityDegPerSec:
+      maxAccelerationDegPerSec2:
+      minVelocityMetersPerSec:
+      minVelocityDegPerSec:
+    methods:
+      operator==:
+    inline_code: |
+      .def(py::init([](double maxV, double maxA, double maxVDeg, double maxADeg,
+                       double minV, double minVDeg) {
+             return bline::WaypointConstraint{maxV, maxA, maxVDeg, maxADeg,
+                                             minV, minVDeg};
+           }),
+           py::arg("max_velocity_meters_per_sec"),
+           py::arg("max_acceleration_meters_per_sec2"),
+           py::arg("max_velocity_deg_per_sec"),
+           py::arg("max_acceleration_deg_per_sec2"),
+           py::arg("min_velocity_meters_per_sec") = 0.0,
+           py::arg("min_velocity_deg_per_sec") = 0.0)
+      .def("__repr__", [](const bline::WaypointConstraint &self) {
+             return std::format(
+                 "WaypointConstraint(max_velocity_meters_per_sec={}, "
+                 "max_acceleration_meters_per_sec2={}, "
+                 "max_velocity_deg_per_sec={}, max_acceleration_deg_per_sec2={}, "
+                 "min_velocity_meters_per_sec={}, min_velocity_deg_per_sec={})",
+                 self.maxVelocityMetersPerSec, self.maxAccelerationMetersPerSec2,
+                 self.maxVelocityDegPerSec, self.maxAccelerationDegPerSec2,
+                 self.minVelocityMetersPerSec, self.minVelocityDegPerSec);
+           })
+
+  bline::TranslationTargetConstraint:
+    attributes:
+      maxVelocityMetersPerSec:
+      maxAccelerationMetersPerSec2:
+      minVelocityMetersPerSec:
+    methods:
+      operator==:
+    inline_code: |
+      .def(py::init([](double maxV, double maxA, double minV) {
+             return bline::TranslationTargetConstraint{maxV, maxA, minV};
+           }),
+           py::arg("max_velocity_meters_per_sec"),
+           py::arg("max_acceleration_meters_per_sec2"),
+           py::arg("min_velocity_meters_per_sec") = 0.0)
+      .def("__repr__", [](const bline::TranslationTargetConstraint &self) {
+             return std::format(
+                 "TranslationTargetConstraint(max_velocity_meters_per_sec={}, "
+                 "max_acceleration_meters_per_sec2={}, "
+                 "min_velocity_meters_per_sec={})",
+                 self.maxVelocityMetersPerSec, self.maxAccelerationMetersPerSec2,
+                 self.minVelocityMetersPerSec);
+           })
+
+  bline::RotationTargetConstraint:
+    attributes:
+      maxVelocityDegPerSec:
+      maxAccelerationDegPerSec2:
+      minVelocityDegPerSec:
+    methods:
+      operator==:
+    inline_code: |
+      .def(py::init([](double maxV, double maxA, double minV) {
+             return bline::RotationTargetConstraint{maxV, maxA, minV};
+           }),
+           py::arg("max_velocity_deg_per_sec"),
+           py::arg("max_acceleration_deg_per_sec2"),
+           py::arg("min_velocity_deg_per_sec") = 0.0)
+      .def("__repr__", [](const bline::RotationTargetConstraint &self) {
+             return std::format(
+                 "RotationTargetConstraint(max_velocity_deg_per_sec={}, "
+                 "max_acceleration_deg_per_sec2={}, min_velocity_deg_per_sec={})",
+                 self.maxVelocityDegPerSec, self.maxAccelerationDegPerSec2,
+                 self.minVelocityDegPerSec);
+           })
+
+  # ---------------------------------------------------------------------------
+  # Path elements
+  #
+  # PathElement is a std::variant, which pybind11's stl.h caster maps to a
+  # Python union: anywhere the C++ takes or returns a PathElement, Python sees
+  # whichever of these four types it actually holds. That is also why none of
+  # them needs a common base class on the Python side, and why
+  # path_element_type_name() is the way to ask which one you have -- it returns
+  # the same string Java's getClass().getSimpleName() does.
+  # ---------------------------------------------------------------------------
+  bline::TranslationTarget:
+    attributes:
+      translation:
+      intermediateHandoffRadiusMeters:
+    methods:
+      TranslationTarget:
+        overloads:
+          "":
+          const wpi::math::Translation2d&, std::optional<double>:
+          double, double:
+          double, double, double:
+      operator==:
+    inline_code: |
+      .def("__repr__", [](const bline::TranslationTarget &self) {
+             return std::format(
+                 "TranslationTarget(translation=Translation2d({}, {}), "
+                 "intermediate_handoff_radius_meters={})",
+                 self.translation.X().value(), self.translation.Y().value(),
+                 self.intermediateHandoffRadiusMeters
+                     ? std::format("{}", *self.intermediateHandoffRadiusMeters)
+                     : "None");
+           })
+
+  bline::RotationTarget:
+    attributes:
+      rotation:
+      tRatio:
+      profiledRotation:
+    methods:
+      RotationTarget:
+        overloads:
+          "":
+          const wpi::math::Rotation2d&, double, bool:
+      operator==:
+    inline_code: |
+      .def("__repr__", [](const bline::RotationTarget &self) {
+             return std::format(
+                 "RotationTarget(rotation=Rotation2d({} deg), t_ratio={}, "
+                 "profiled_rotation={})",
+                 self.rotation.Degrees().value(), self.tRatio,
+                 self.profiledRotation ? "True" : "False");
+           })
+
+  bline::Waypoint:
+    attributes:
+      translationTarget:
+      rotationTarget:
+    methods:
+      Waypoint:
+        overloads:
+          "":
+          TranslationTarget, RotationTarget:
+          const wpi::math::Translation2d&, double, const wpi::math::Rotation2d&, bool:
+          const wpi::math::Translation2d&, const wpi::math::Rotation2d&, bool:
+          const wpi::math::Pose2d&:
+          const wpi::math::Pose2d&, double, bool:
+          # Pose2d + bool. Kept distinct from the Pose2d-only overload above by
+          # the second argument, exactly as in C++.
+          const wpi::math::Pose2d&, bool:
+          double, double, const wpi::math::Rotation2d&:
+      operator==:
+    inline_code: |
+      .def("__repr__", [](const bline::Waypoint &self) {
+             return std::format(
+                 "Waypoint(translation=Translation2d({}, {}), rotation={} deg, "
+                 "t_ratio={}, profiled_rotation={})",
+                 self.translationTarget.translation.X().value(),
+                 self.translationTarget.translation.Y().value(),
+                 self.rotationTarget.rotation.Degrees().value(),
+                 self.rotationTarget.tRatio,
+                 self.rotationTarget.profiledRotation ? "True" : "False");
+           })
+
+  bline::EventTrigger:
+    attributes:
+      tRatio:
+      libKey:
+    methods:
+      EventTrigger:
+        overloads:
+          "":
+          double, std::string:
+      operator==:
+    inline_code: |
+      .def("__repr__", [](const bline::EventTrigger &self) {
+             return std::format("EventTrigger(t_ratio={}, lib_key='{}')",
+                                self.tRatio, self.libKey);
+           })
+
+  # ---------------------------------------------------------------------------
+  # Constraints
+  # ---------------------------------------------------------------------------
+  bline::RangedConstraint:
+    attributes:
+      value:
+      startOrdinal:
+      endOrdinal:
+    methods:
+      operator==:
+    inline_code: |
+      .def(py::init([](double value, int startOrdinal, int endOrdinal) {
+             return bline::RangedConstraint{value, startOrdinal, endOrdinal};
+           }),
+           py::arg("value"), py::arg("start_ordinal"), py::arg("end_ordinal"))
+      .def("__repr__", [](const bline::RangedConstraint &self) {
+             return std::format(
+                 "RangedConstraint(value={}, start_ordinal={}, end_ordinal={})",
+                 self.value, self.startOrdinal, self.endOrdinal);
+           })
+
+  bline::DefaultGlobalConstraints:
+    attributes:
+      maxVelocityMetersPerSec:
+      maxAccelerationMetersPerSec2:
+      maxVelocityDegPerSec:
+      maxAccelerationDegPerSec2:
+      endTranslationToleranceMeters:
+      endRotationToleranceDeg:
+      intermediateHandoffRadiusMeters:
+    methods:
+      operator==:
+    inline_code: |
+      .def(py::init([](double maxV, double maxA, double maxVDeg, double maxADeg,
+                       double endTransTol, double endRotTol, double handoff) {
+             return bline::DefaultGlobalConstraints{
+                 maxV, maxA, maxVDeg, maxADeg, endTransTol, endRotTol, handoff};
+           }),
+           py::arg("max_velocity_meters_per_sec"),
+           py::arg("max_acceleration_meters_per_sec2"),
+           py::arg("max_velocity_deg_per_sec"),
+           py::arg("max_acceleration_deg_per_sec2"),
+           py::arg("end_translation_tolerance_meters"),
+           py::arg("end_rotation_tolerance_deg"),
+           py::arg("intermediate_handoff_radius_meters"))
+      .def("__repr__", [](const bline::DefaultGlobalConstraints &self) {
+             return std::format(
+                 "DefaultGlobalConstraints(max_velocity_meters_per_sec={}, "
+                 "max_acceleration_meters_per_sec2={}, "
+                 "max_velocity_deg_per_sec={}, "
+                 "max_acceleration_deg_per_sec2={}, "
+                 "end_translation_tolerance_meters={}, "
+                 "end_rotation_tolerance_deg={}, "
+                 "intermediate_handoff_radius_meters={})",
+                 self.maxVelocityMetersPerSec, self.maxAccelerationMetersPerSec2,
+                 self.maxVelocityDegPerSec, self.maxAccelerationDegPerSec2,
+                 self.endTranslationToleranceMeters, self.endRotationToleranceDeg,
+                 self.intermediateHandoffRadiusMeters);
+           })
+
+  bline::PathConstraints:
+    methods:
+      PathConstraints:
+
+      # Every setter returns *this so calls chain. pybind11's default policy for
+      # a returned reference is `copy`, which would silently break the chain --
+      # the second call in `c.set_a(1).set_b(2)` would configure a throwaway
+      # copy. reference_internal returns the same object and ties its lifetime
+      # to the Python parent.
+      SetMaxVelocityMetersPerSec:
+        overloads:
+          double:
+            return_value_policy: reference_internal
+          std::vector<RangedConstraint>:
+            return_value_policy: reference_internal
+      SetMaxAccelerationMetersPerSec2:
+        overloads:
+          double:
+            return_value_policy: reference_internal
+          std::vector<RangedConstraint>:
+            return_value_policy: reference_internal
+      SetMaxVelocityDegPerSec:
+        overloads:
+          double:
+            return_value_policy: reference_internal
+          std::vector<RangedConstraint>:
+            return_value_policy: reference_internal
+      SetMaxAccelerationDegPerSec2:
+        overloads:
+          double:
+            return_value_policy: reference_internal
+          std::vector<RangedConstraint>:
+            return_value_policy: reference_internal
+      SetMinVelocityMetersPerSec:
+        overloads:
+          double:
+            return_value_policy: reference_internal
+          std::vector<RangedConstraint>:
+            return_value_policy: reference_internal
+      SetMinVelocityDegPerSec:
+        overloads:
+          double:
+            return_value_policy: reference_internal
+          std::vector<RangedConstraint>:
+            return_value_policy: reference_internal
+      SetEndTranslationToleranceMeters:
+        return_value_policy: reference_internal
+      SetEndRotationToleranceDeg:
+        return_value_policy: reference_internal
+
+      # The getters return const& to owned state; a copy is what Python wants
+      # and what the optional/vector casters produce anyway.
+      GetMaxVelocityMetersPerSec:
+      GetMaxAccelerationMetersPerSec2:
+      GetMaxVelocityDegPerSec:
+      GetMaxAccelerationDegPerSec2:
+      GetMinVelocityMetersPerSec:
+      GetMinVelocityDegPerSec:
+      GetEndTranslationToleranceMeters:
+      GetEndRotationToleranceDeg:
+      operator==:
+
+  # ---------------------------------------------------------------------------
+  # Path
+  # ---------------------------------------------------------------------------
+  bline::Path:
+    methods:
+      Path:
+        overloads:
+          std::vector<PathElement>, std::optional<PathConstraints>, std::optional<DefaultGlobalConstraints>:
+          std::vector<PathElement>:
+          std::vector<PathElement>, PathConstraints:
+          PathConstraints, std::vector<PathElement>:
+          const std::filesystem::path&, std::string_view:
+          std::string_view:
+
+      IsValid:
+
+      GetDefaultGlobalConstraints:
+      SetDefaultGlobalConstraints:
+      GetDefaultGlobalConstraintsOrEmpty:
+
+      GetPathConstraints:
+      SetPathConstraints:
+      GetEndTranslationToleranceMeters:
+      GetEndRotationToleranceDeg:
+
+      # Returns *this for chaining; see PathConstraints above.
+      AddPathElement:
+        return_value_policy: reference_internal
+      ReorderElements:
+        return_value_policy: reference_internal
+
+      GetElement:
+      SetElement:
+      RemoveElement:
+      GetPathElements:
+      SetPathElements:
+
+      GetTranslations:
+      GetPathElementsWithConstraints:
+      GetPathElementsWithConstraintsNoWaypoints:
+
+      Flip:
+      Mirror:
+      UndoFlip:
+      IsFlipped:
+
+      GetStartPose:
+        overloads:
+          '[const]':
+          const wpi::math::Rotation2d& [const]:
+
+      GetInitialModuleDirection:
+        overloads:
+          '[const]':
+          const wpi::math::Rotation2d& [const]:
+          # Takes a std::function; any Python callable returning a Pose2d works.
+          const std::function<wpi::math::Pose2d ()>& [const]:
+
+      Copy:
+
+    inline_code: |
+      // len(path) and iteration over its elements. The C++ line reaches the
+      // elements through GetPathElements(); these just make the obvious Python
+      // spellings work without copying the whole vector to ask how long it is.
+      .def("__len__",
+           [](const bline::Path &self) { return self.GetPathElements().size(); })
+      .def("__getitem__",
+           [](const bline::Path &self, std::ptrdiff_t index) {
+             // Negative indices count from the end, as everywhere else in
+             // Python. Anything still out of range reaches GetElement, which
+             // throws std::out_of_range; pybind11 maps that to IndexError,
+             // which is also what makes iteration terminate.
+             const auto size =
+                 static_cast<std::ptrdiff_t>(self.GetPathElements().size());
+             if (index < 0) {
+               index += size;
+             }
+             if (index < 0) {
+               throw std::out_of_range("path element index out of range");
+             }
+             return self.GetElement(static_cast<std::size_t>(index));
+           })
+      .def("__repr__", [](const bline::Path &self) {
+             return std::format("Path(<{} elements>, valid={}, flipped={})",
+                                self.GetPathElements().size(),
+                                self.IsValid() ? "True" : "False",
+                                self.IsFlipped() ? "True" : "False");
+           })

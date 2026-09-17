@@ -292,6 +292,42 @@ drawing rather than a wrong one — the same thing that happens when two paths a
 given the same explicit name — but pass an explicit name, or keep paths in named
 variables rather than temporaries, to avoid it entirely.
 
+## Python
+
+[RobotPy bindings](README-python.md) for the C++ line, generated with
+[semiwrap](https://github.com/robotpy/semiwrap) and laid out the way
+[robotpy-rev](https://github.com/robotpy/robotpy-rev) is.
+
+```bash
+pip install robotpy-bline
+```
+
+```python
+import bline
+from wpimath import PIDController
+
+builder = bline.FollowPath.Builder(
+    drive,
+    lambda: drive.get_pose(),
+    lambda: drive.get_robot_relative_speeds(),
+    lambda speeds: drive.drive_robot_relative(speeds),
+    PIDController(5.0, 0.0, 0.0),   # translation
+    PIDController(3.0, 0.0, 0.0),   # rotation
+    PIDController(2.0, 0.0, 0.0),   # cross-track
+)
+builder.with_default_should_flip()
+
+auto_command = builder.build(bline.Path("myPath"))
+```
+
+The path model, the JSON loader, `FlippingUtil`, `ChassisRateLimiter` and
+`BLineField` are bindings onto the C++ line. `FollowPath` and `BLineCommands`
+are a Python port instead, because they are built on `wpi::cmd` and RobotPy's
+commands2 is a pure-Python implementation with no C++ library to link against;
+`bline.FollowPath` is an ordinary `commands2.Command`. The port is checked
+against the same Java-generated golden traces the C++ line is. See
+[README-python.md](README-python.md) for the full mapping and the details.
+
 ## Performance
 
 BLine has been validated with randomized Monte Carlo trials in a WPILib physics

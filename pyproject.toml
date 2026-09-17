@@ -1,0 +1,111 @@
+#
+# Python bindings for the BLine-Lib C++ line, built with semiwrap.
+#
+# The layout follows robotpy-rev: a hatchling build with the semiwrap and meson
+# hooks, per-header YAML under semiwrap/, and a thin `bline` package that
+# re-exports the generated extension module.
+#
+# The one structural difference is where the C++ comes from. robotpy-rev
+# downloads REVLib from a Maven repository because REVLib is somebody else's
+# binary; BLine's C++ line lives in this repository, so meson.build compiles
+# src/main/native/cpp straight into the extension module and there is no
+# maven_lib_download or nativelib hook at all.
+#
+
+[build-system]
+build-backend = "hatchling.build"
+requires = [
+    "hatchling",
+    "semiwrap~=0.7.0",
+    "hatch-meson~=0.1.2",
+    # Pulls in robotpy-native-wpilib/wpimath/wpiutil, which supply both the
+    # WPILib headers the C++ line includes and the pybind11 type registry that
+    # makes Pose2d, Translation2d, Rotation2d, ChassisVelocities and Field2d the
+    # same Python objects robot code already uses.
+    "wpilib==2027.0.0a7",
+]
+
+[project]
+name = "robotpy-bline"
+# Tracks the Gradle `version` in build.gradle. The WPILib alpha that version
+# string encodes is pinned below instead, because PEP 440 has nowhere to put it.
+version = "0.9.1"
+description = "BLine-Lib for RobotPy"
+readme = "README.md"
+license = "BSD-3-Clause"
+requires-python = ">=3.11"
+dependencies = [
+    "wpilib==2027.0.0a7",
+    # Not optional. BLine exposes Commands v2 on its public API in every line --
+    # FollowPath is a Command, and the Java build's PublicationMetadataTest
+    # asserts consumers get commandsv2 transitively -- so `import bline` needs it.
+    "robotpy-commands-v2==2027.0.0a7",
+]
+
+[[project.authors]]
+name = "BLine-Lib contributors"
+
+[project.urls]
+"Source code" = "https://github.com/edanliahovetsky/BLine-Lib"
+
+[tool.hatch.build.targets.wheel]
+packages = ["bline"]
+
+[tool.hatch.build.hooks.semiwrap]
+
+[tool.hatch.build.hooks.meson]
+
+
+[tool.semiwrap]
+update_init = ["bline"]
+
+# Headers that are deliberately not wrapped.
+scan_headers_ignore = [
+    # Umbrella header; it only includes the others, including the two below.
+    "bline/BLine.hpp",
+
+    # The Commands v2 surface, which cannot be wrapped. Both need
+    # <wpi/commands2/...> headers and the commandsv2 shared library. RobotPy's
+    # commands2 (robotpy-commands-v2) is a pure-Python implementation with no
+    # C++ ABI, and there is no robotpy-native-commandsv2 package, so there is
+    # nothing to compile or link against.
+    #
+    # These two are therefore *ported* rather than wrapped: bline/followpath.py
+    # and bline/bline_commands.py are the Python line of them, and the port is
+    # checked against the same golden traces the C++ one is. See the "Commands
+    # v2" section of README-python.md.
+    "bline/BLineCommands.hpp",
+    "bline/FollowPath.hpp",
+
+    # Implementation detail: Java's Math semantics, used internally only.
+    "bline/detail/JavaMath.hpp",
+
+    # Not autowrapped: cxxheaderparser cannot parse the constrained variadic
+    # `detail::RaiseAlert` template ("parse error evaluating 'template'"). That
+    # overload is an internal detail anyway, so the two pieces of this header
+    # that Python wants -- `ClearAlerts()` and `kAlertGroup` -- are bound by
+    # hand in bline/bline.cpp, which includes the header normally.
+    "bline/Alerts.hpp",
+]
+
+[tool.semiwrap.name_transform]
+default = "snake_case"
+enum_value = "CAPS_CASE"
+
+[tool.semiwrap.extension_modules."bline._bline"]
+name = "bline"
+
+# wpilib transitively requires wpimath, wpiutil, ntcore and the robotpy-native
+# packages that carry the WPILib headers and shared libraries.
+depends = ["wpilib"]
+
+includes = ["src/main/native/include"]
+
+yaml_path = "semiwrap"
+
+[tool.semiwrap.extension_modules."bline._bline".headers]
+ChassisRateLimiter = "bline/ChassisRateLimiter.hpp"
+FlippingUtil = "bline/FlippingUtil.hpp"
+Path = "bline/Path.hpp"
+JsonUtils = "bline/JsonUtils.hpp"
+BLineField = "bline/BLineField.hpp"

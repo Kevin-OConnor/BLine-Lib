@@ -1,0 +1,32 @@
+---
+
+defaults:
+  subpackage: flipping_util
+
+enums:
+  FieldSymmetry:
+
+functions:
+  # The Java line's public mutable statics are an accessor pair in C++, and stay
+  # one here. Turning them back into module attributes in Python would need a
+  # module __getattr__ and would hide the fact that each read crosses into C++.
+  GetSymmetryType:
+  SetSymmetryType:
+  GetFieldSizeX:
+  SetFieldSizeX:
+  GetFieldSizeY:
+  SetFieldSizeY:
+
+  FlipFieldPosition:
+  FlipFieldRotation:
+  FlipFieldPose:
+  MirrorFieldPosition:
+  MirrorFieldRotation:
+  MirrorFieldPose:
+  FlipFieldSpeeds:
+
+  # std::span<const double> parameters come through wpiutil's span type caster,
+  # so these accept any Python sequence of floats and return a list.
+  FlipFeedforwards:
+  FlipFeedforwardXs:
+  FlipFeedforwardYs:
