@@ -49,8 +49,8 @@ jobs:
           fetch-depth: 0
       - name: Mark the workspace safe for git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Build and publish to the staging Maven tree
-        run: ./gradlew build publish ${{ matrix.build-options }}
+      - name: Build, publish to the staging Maven tree, and check its layout
+        run: ./gradlew build publish verifyMavenTree ${{ matrix.build-options }}
       - uses: actions/upload-artifact@v4
         with:
           name: maven-${{ matrix.artifact-name }}
@@ -91,12 +91,45 @@ jobs:
           distribution: temurin
           java-version: 25
           architecture: ${{ matrix.architecture }}
-      - name: Build and publish to the staging Maven tree
-        run: ./gradlew build publish
+      - name: Build, publish to the staging Maven tree, and check its layout
+        run: ./gradlew build publish verifyMavenTree
       - uses: actions/upload-artifact@v4
         with:
           name: maven-${{ matrix.artifact-name }}
           path: build/repos/releases
+
+  # The API reference for both languages. Generated on every run so a doc comment
+  # that Doxygen cannot parse fails here rather than at release time, but not
+  # published: GitHub Pages for this repository is served from main:/docs and remains
+  # the stable WPILib 2026 Javadoc surface (CPP_PORT_PLAN.md phase 7).
+  #
+  # Deliberately NOT a dependency of combine. Lockstep couples the two languages'
+  # binaries, not their prose: a Doxygen version on this image warning about something
+  # the pinned local version does not should not block a release that builds and tests
+  # clean on all five platforms.
+  docs:
+    name: API reference
+    needs: [validation]
+    runs-on: ubuntu-24.04
+    container: wpilib/systemcore-cross-debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mark the workspace safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install Doxygen
+        run: apt-get update && apt-get install -y --no-install-recommends doxygen
+      # Doxyfile sets WARN_AS_ERROR = FAIL_ON_WARNINGS, so an undocumented public
+      # header entity fails this job.
+      - name: Generate the C++ API reference
+        run: ./gradlew doxygen
+      - name: Generate the Java API reference
+        run: ./gradlew javadoc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-reference
+          path: |
+            build/docs/doxygen/html
+            build/docs/javadoc
 
   combine:
     name: Combine and gate
@@ -181,6 +214,13 @@ jobs:
           fi
           # Artifacts are additive: older released versions must keep resolving.
           rsync -a "${RUNNER_TEMP}/maven/" .
+          # ...but maven-metadata.xml is not additive. Each run's tree names only the
+          # version that run built, so the rsync above would replace a metadata file
+          # listing every past release with one listing a single version. Consumers
+          # installing through the vendordep resolve fixed versions and never read this
+          # file, but anything using a dynamic version does, so it is rebuilt from the
+          # version directories that actually exist on the branch.
+          bash .github/scripts/regenerate-maven-metadata.sh .
           cat > README.md <<'README'
           # BLine-Lib Maven repository
 

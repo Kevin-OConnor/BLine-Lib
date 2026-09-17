@@ -15,13 +15,15 @@
  * headers are installed into a shared include directory in the consuming robot
  * project and need a prefix that will not collide with the team's own code.
  *
- * Ported so far (CPP_PORT_PLAN.md phases 2-5): the leaf utilities, the path
- * model, JSON loading and the `FollowPath` tracking command. `BLineField` and
- * `BLineCommands` arrive in phase 6.
+ * The whole library is ported (CPP_PORT_PLAN.md phases 2-6): the leaf
+ * utilities, the path model, JSON loading, the `FollowPath` tracking command and
+ * the `BLineField` / `BLineCommands` integration helpers.
  */
 
 #include "bline/ChassisRateLimiter.hpp"
 #include "bline/Alerts.hpp"
+#include "bline/BLineCommands.hpp"
+#include "bline/BLineField.hpp"
 #include "bline/FlippingUtil.hpp"
 #include "bline/FollowPath.hpp"
 #include "bline/JsonUtils.hpp"

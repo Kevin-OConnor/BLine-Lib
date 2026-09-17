@@ -44,7 +44,7 @@
  *     wpi::math::PIDController{2.0, 0.0, 0.0}};   // cross-track
  * builder.WithDefaultShouldFlip();
  *
- * wpi::cmd::CommandPtr auto = builder.Build(bline::Path{"myPath"});
+ * wpi::cmd::CommandPtr autoCommand = builder.Build(bline::Path{"myPath"});
  * ```
  *
  * ### Parity notes
@@ -77,6 +77,12 @@ enum class RotationOverrideBehavior {
   kBypassConstraints
 };
 
+/**
+ * The path-tracking command, built from a Builder rather than constructed directly.
+ *
+ * One instance follows one Path. Scheduling requires the drive subsystem the
+ * Builder was given, so two BLine paths cannot run at once on the same drivetrain.
+ */
 class FollowPath : public wpi::cmd::CommandHelper<wpi::cmd::Command, FollowPath> {
  public:
   /**
@@ -233,9 +239,13 @@ class FollowPath : public wpi::cmd::CommandHelper<wpi::cmd::Command, FollowPath>
   // Command
   // -------------------------------------------------------------------------
 
+  /** Resolves the path against the current flip/mirror state and starts tracking. */
   void Initialize() override;
+  /** Advances one control tick and writes the commanded chassis speeds. */
   void Execute() override;
+  /** True once the final element is within the end tolerances. */
   bool IsFinished() override;
+  /** Commands zero speeds, whether the path finished or was interrupted. */
   void End(bool interrupted) override;
 
   /**

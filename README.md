@@ -43,10 +43,15 @@ Release exists yet.
 
 This line no longer installs from JitPack. Artifacts come from BLine's own Maven
 repository and the coordinate is now `org.bline:BLine-Lib-java`; the manifest
-also declares a C++ half, `org.bline:BLine-Lib-cpp`. The C++ library is a
-build-and-release placeholder at this version and carries no path-following API
-yet — see [WPILIB_2027.md](WPILIB_2027.md#the-c-line) and
-[CPP_PORT_PLAN.md](CPP_PORT_PLAN.md).
+also declares a C++ half, `org.bline:BLine-Lib-cpp`. One install serves both
+languages — GradleRIO resolves only the half matching the robot project — so the
+steps are the same whether the project is Java or C++.
+
+BLine also needs the **Commands v2** vendordep, which the manifest now declares
+as a requirement. If it is missing, the robot project fails at configure time
+naming it, rather than at link time with unresolved symbols. Install it from
+**WPILib: Manage Vendor Libraries → Install new libraries (offline) →
+CommandsV2**.
 
 ## Quick Start
 
@@ -54,6 +59,9 @@ For BLine API setup after the compatibility vendordep is installed, see the
 **[getting started guide](https://bline-docs.pages.dev/getting-started/)**. Its
 installation steps and WPILib imports target stable WPILib 2026; use the
 [WPILib 2027 guide](WPILIB_2027.md) for those year-specific steps.
+
+The snippets below are Java. Every one of them has a C++ counterpart in
+[C++](#c) further down.
 
 ### Basic Setup
 
@@ -171,6 +179,119 @@ Explicit names are treated as user-owned display slots, so reusing
 `"ScoreTwo"` updates `"ScoreTwoTrajectory"`. If you only need the raw polyline
 points, use `myPath.getTranslations()`.
 
+## C++
+
+The C++ line is a complete port of the library, not a subset: the same path
+model, the same JSON loading, the same tracking algorithm, and the same
+`BLineField` / `BLineCommands` helpers. The two implementations are held together
+by shared fixtures and golden traces rather than by inspection — see
+[CPP_PORT_PLAN.md](CPP_PORT_PLAN.md) for what that means and where the two
+languages are allowed to differ.
+
+Headers install under a `bline/` prefix, and everything lives in namespace
+`bline`. `<bline/BLine.hpp>` is an umbrella header that pulls in the whole
+library; robot code that needs one piece should include that piece instead.
+
+```cpp
+#include <bline/FollowPath.hpp>
+#include <bline/Path.hpp>
+
+// 1. Set global constraints
+bline::Path::SetDefaultGlobalConstraints(bline::DefaultGlobalConstraints{
+    4.0,    // maxVelocityMetersPerSec
+    3.0,    // maxAccelerationMetersPerSec2
+    360.0,  // maxVelocityDegPerSec
+    720.0,  // maxAccelerationDegPerSec2
+    0.05,   // endTranslationToleranceMeters
+    2.0,    // endRotationToleranceDeg
+    0.3     // intermediateHandoffRadiusMeters
+});
+
+// 2. Create a reusable path builder
+bline::FollowPath::Builder pathBuilder{
+    &m_drive,
+    [this] { return m_drive.GetPose(); },
+    [this] { return m_drive.GetChassisSpeeds(); },
+    [this](const wpi::math::ChassisVelocities& speeds) { m_drive.Drive(speeds); },
+    wpi::math::PIDController{5.0, 0.0, 0.0},   // translation
+    wpi::math::PIDController{3.0, 0.0, 0.0},   // rotation
+    wpi::math::PIDController{2.0, 0.0, 0.0}};  // cross-track
+pathBuilder.WithDefaultShouldFlip()
+    .WithPoseReset([this](const wpi::math::Pose2d& pose) { m_drive.ResetPose(pose); });
+
+// 3. Load and follow a path
+bline::Path myPath{"myPathFile"};  // loads deploy/autos/paths/myPathFile.json
+wpi::cmd::CommandPtr followCommand = pathBuilder.Build(myPath);
+```
+
+`Build` returns a `wpi::cmd::CommandPtr`, not the concrete `FollowPath`, so
+ownership moves cleanly into the scheduler and into command groups.
+
+### Rotation Override
+
+```cpp
+bline::FollowPath::OverrideRotation(
+    [this] { return m_shooterAim.GetOmegaRadiansPerSecond(); });
+
+// Later, when normal path rotation should resume:
+bline::FollowPath::ClearRotationOverride();
+```
+
+As in Java, the default bypasses BLine's rotational velocity and acceleration
+limits so the caller owns the final omega. To keep those limits:
+
+```cpp
+bline::FollowPath::OverrideRotation(
+    [this] { return m_shooterAim.GetOmegaRadiansPerSecond(); },
+    bline::RotationOverrideBehavior::kRespectConstraints);
+```
+
+### Command-Based Autos With Event Triggers
+
+```cpp
+#include <bline/BLineCommands.hpp>
+
+namespace bc = bline::BLineCommands;
+
+wpi::cmd::CommandPtr autoCommand = bc::Sequence(
+    m_shooter.Shoot().WithTimeout(2_s),
+    m_pathing.FollowPath("intakethroughdepot"),
+    m_shooter.Shoot());
+```
+
+**Call these qualified**, through a namespace alias as above or by full name.
+The Java idiom transliterated as `using namespace bline::BLineCommands;` plus a
+bare `Sequence(...)` does not compile: the arguments are `wpi::cmd::CommandPtr`,
+so argument-dependent lookup also finds `wpi::cmd::Sequence` and neither overload
+wins. Qualifying suppresses ADL and resolves it.
+
+Because `CommandPtr` is move-only, composing a child consumes it — the "one
+command in two compositions" mistake the Java scheduler has to detect at runtime
+cannot be expressed here at all.
+
+### Field2d Visualization
+
+```cpp
+#include <bline/BLineField.hpp>
+#include <wpi/smartdashboard/Field2d.hpp>
+
+wpi::Field2d field;
+
+// Generated, stable name per (field, path) pair.
+std::string objectName = bline::BLineField::DrawPath(&field, myPath);
+
+// Or choose the display slot yourself. BLine appends "Trajectory" if needed.
+bline::BLineField::DrawPath(&field, "ScoreTwo", myPath);
+```
+
+One difference from Java, forced by the language: the generated-name registry is
+keyed on the path's address, where Java uses a `WeakHashMap`. Entries are
+retained until `bline::BLineField::ClearAutoNames()`, and an address freed and
+reused by another path inherits its display slot. The consequence is a lost
+drawing rather than a wrong one — the same thing that happens when two paths are
+given the same explicit name — but pass an explicit name, or keep paths in named
+variables rather than temporaries, to avoid it entirely.
+
 ## Performance
 
 BLine has been validated with randomized Monte Carlo trials in a WPILib physics
@@ -211,18 +332,44 @@ as CI does:
 ./gradlew build -Ponlylinuxsystemcore
 ```
 
+Check the staged Maven tree against the vendordep manifest, which is what CI does
+on every platform leg:
+
+```bash
+./gradlew verifyMavenTree
+```
+
+Releasing is a separate checklist — see [RELEASE.md](RELEASE.md).
+
 ### API Reference
 
-Generate Javadoc locally:
+Generate the Java reference locally:
 
 ```bash
 ./gradlew javadoc
 # Open build/docs/javadoc/index.html
 ```
 
+Generate the C++ reference locally:
+
+```bash
+./gradlew doxygen
+# Open build/docs/doxygen/html/index.html
+```
+
+`doxygen` needs [Doxygen](https://www.doxygen.nl/) on `PATH`; it is deliberately
+not part of `./gradlew build`, because Doxygen is not part of the WPILib
+toolchain and requiring it would stop a contributor who can compile the library
+from building it. The configuration treats an undocumented public header entity
+as an error, so the reference stays complete.
+
 Published API reference: **[Javadoc](https://edanliahovetsky.github.io/BLine-Lib/)**
-(stable WPILib 2026 only). Compatibility artifacts retain their own Java 25
-Javadoc and sources jars; see the [WPILib 2027 guide](WPILIB_2027.md).
+(stable WPILib 2026 only). GitHub Pages for this repository is served from
+`main:/docs` and remains the stable surface; the 2027 line's Java and C++
+references are generated by CI on every run and attached to the run as the
+`api-reference` artifact. Compatibility artifacts also retain their own Java 25
+Javadoc and sources jars, and the C++ half publishes headers and sources zips;
+see the [WPILib 2027 guide](WPILIB_2027.md).
 
 ## Troubleshooting
 

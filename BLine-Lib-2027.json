@@ -8,9 +8,16 @@
         "https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/maven/"
     ],
     "jsonUrl": "https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/wpilib-2027/BLine-Lib-2027.json",
+    "requires": [
+        {
+            "uuid": "111e20f7-815e-48f8-9dd6-e675ce75b266",
+            "errorMessage": "BLine-Lib needs the Commands v2 vendordep. Install it with WPILib: Manage Vendor Libraries > Install new libraries (offline) > CommandsV2, then build again.",
+            "offlineFileName": "CommandsV2.json"
+        }
+    ],
     "conflictsWith": [
         {
-            "uuid": "4decdc05-a056-46cf-9561-39449bbb01306",
+            "uuid": "4decdc05-a056-46cf-9561-39449bbb0130",
             "errorMessage": "BLine-Lib for WPILib 2027 uses Commands v2 and cannot be installed with Commands v3.",
             "offlineFileName": "CommandsV3.json"
         }
@@ -35,6 +42,7 @@
             "version": "0.9.1-wpilib2027.alpha07.01",
             "libName": "BLine",
             "headerClassifier": "headers",
+            "sourcesClassifier": "sources",
             "sharedLibrary": false,
             "skipInvalidPlatforms": true,
             "binaryPlatforms": [

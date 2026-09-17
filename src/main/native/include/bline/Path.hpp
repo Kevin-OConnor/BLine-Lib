@@ -71,6 +71,7 @@ struct WaypointConstraint {
   /** Minimum rotational velocity baseline in degrees per second. */
   double minVelocityDegPerSec{0.0};
 
+  /** Memberwise equality. */
   bool operator==(const WaypointConstraint&) const = default;
 };
 
@@ -83,6 +84,7 @@ struct TranslationTargetConstraint {
   /** Minimum translational velocity baseline in meters per second. */
   double minVelocityMetersPerSec{0.0};
 
+  /** Memberwise equality. */
   bool operator==(const TranslationTargetConstraint&) const = default;
 };
 
@@ -95,6 +97,7 @@ struct RotationTargetConstraint {
   /** Minimum rotational velocity baseline in degrees per second. */
   double minVelocityDegPerSec{0.0};
 
+  /** Memberwise equality. */
   bool operator==(const RotationTargetConstraint&) const = default;
 };
 
@@ -122,6 +125,7 @@ struct TranslationTarget {
 
   TranslationTarget() = default;
 
+  /** Creates a target at a field position, optionally overriding the radius. */
   explicit TranslationTarget(
       const wpi::math::Translation2d& translation,
       std::optional<double> intermediateHandoffRadiusMeters = std::nullopt)
@@ -134,6 +138,7 @@ struct TranslationTarget {
   /** Creates a target at (x, y) meters with an explicit handoff radius. */
   TranslationTarget(double x, double y, double handoffRadius);
 
+  /** Memberwise equality. */
   bool operator==(const TranslationTarget&) const = default;
 };
 
@@ -157,12 +162,14 @@ struct RotationTarget {
 
   RotationTarget() = default;
 
+  /** Creates a rotation target at `tRatio` along its segment. */
   RotationTarget(const wpi::math::Rotation2d& rotation, double tRatio,
                  bool profiledRotation = true)
       : rotation{rotation},
         tRatio{tRatio},
         profiledRotation{profiledRotation} {}
 
+  /** Memberwise equality. */
   bool operator==(const RotationTarget&) const = default;
 };
 
@@ -181,6 +188,7 @@ struct Waypoint {
 
   Waypoint() = default;
 
+  /** From an already-built translation target and rotation target. */
   Waypoint(TranslationTarget translationTarget, RotationTarget rotationTarget)
       : translationTarget{std::move(translationTarget)},
         rotationTarget{std::move(rotationTarget)} {}
@@ -206,6 +214,7 @@ struct Waypoint {
   /** From x and y in meters and a rotation. */
   Waypoint(double x, double y, const wpi::math::Rotation2d& rotation);
 
+  /** Memberwise equality. */
   bool operator==(const Waypoint&) const = default;
 };
 
@@ -223,9 +232,11 @@ struct EventTrigger {
 
   EventTrigger() = default;
 
+  /** Fires the action registered under `libKey` at `tRatio` along its segment. */
   EventTrigger(double tRatio, std::string libKey)
       : tRatio{tRatio}, libKey{std::move(libKey)} {}
 
+  /** Memberwise equality. */
   bool operator==(const EventTrigger&) const = default;
 };
 
@@ -277,6 +288,7 @@ struct RangedConstraint {
   /** Last element ordinal this constraint applies to, inclusive. */
   int endOrdinal{};
 
+  /** Memberwise equality. */
   bool operator==(const RangedConstraint&) const = default;
 };
 
@@ -304,6 +316,7 @@ struct DefaultGlobalConstraints {
   /** Default radius for switching between targets, in meters. */
   double intermediateHandoffRadiusMeters{};
 
+  /** Memberwise equality. */
   bool operator==(const DefaultGlobalConstraints&) const = default;
 };
 
@@ -418,6 +431,7 @@ class PathConstraints {
     return m_endRotationToleranceDeg;
   }
 
+  /** Memberwise equality. */
   bool operator==(const PathConstraints&) const = default;
 
  private:

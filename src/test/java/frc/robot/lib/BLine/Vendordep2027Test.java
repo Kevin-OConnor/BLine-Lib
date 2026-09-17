@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
@@ -15,6 +17,18 @@ import org.junit.jupiter.api.Test;
 
 class Vendordep2027Test {
     private static final String BLINE_UUID = "4b7270e9-4e8d-4e7b-8cf0-5805f12c3c7d";
+    // The two WPILib vendordeps BLine has an opinion about, read from the manifests
+    // WPILib 2027 Alpha 7 ships in its own vendordeps/ directory. Note that WPILib's
+    // CommandsV2.json names Commands v3 with a 37-character uuid, one digit longer
+    // than the uuid CommandsV3.json actually declares; copying that typo is what made
+    // BLine's conflictsWith entry dead for a release.
+    private static final String COMMANDS_V2_UUID = "111e20f7-815e-48f8-9dd6-e675ce75b266";
+    private static final String COMMANDS_V3_UUID = "4decdc05-a056-46cf-9561-39449bbb0130";
+    // GradleRIO 2027.0.0-alpha-7 pins WPIExtension.wpilibYear to this literal and
+    // NativeUtils throws InvalidVendorDepYearException on any manifest that disagrees.
+    private static final String WPILIB_YEAR = "2027_alpha7";
+    private static final Pattern UUID_FORM =
+        Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
     private static final String CANDIDATE_VERSION = "0.9.1-wpilib2027.alpha07.01";
     private static final String GROUP_ID = "org.bline";
     private static final String MAVEN_ROOT =
@@ -34,7 +48,7 @@ class Vendordep2027Test {
 
         assertEquals("BLine-Lib-2027.json", compatibility.get("fileName"));
         assertEquals(CANDIDATE_VERSION, compatibility.get("version"));
-        assertEquals("2027_alpha7", compatibility.get("wpilibYear"));
+        assertEquals(WPILIB_YEAR, compatibility.get("wpilibYear"));
         assertEquals(BLINE_UUID, compatibility.get("uuid"));
         assertNotEquals(stable.get("jsonUrl"), compatibility.get("jsonUrl"));
         assertEquals(
@@ -124,6 +138,66 @@ class Vendordep2027Test {
             ((JSONArray) compatibility.get("jniDependencies")).isEmpty(),
             "BLine ships no JNI, so the driver artifact from vendor-template does not apply"
         );
+    }
+
+    @Test
+    void everyUuidInTheManifestIsWellFormed() throws Exception {
+        JSONObject compatibility = parse("BLine-Lib-2027.json");
+
+        List<String> uuids = new ArrayList<>();
+        uuids.add((String) compatibility.get("uuid"));
+        for (String section : List.of("requires", "conflictsWith")) {
+            for (Object entry : (JSONArray) compatibility.get(section)) {
+                uuids.add((String) ((JSONObject) entry).get("uuid"));
+            }
+        }
+
+        for (String uuid : uuids) {
+            assertTrue(
+                UUID_FORM.matcher(uuid).matches(),
+                uuid + " is not a lowercase 8-4-4-4-12 uuid. WPILib matches these by string "
+                    + "equality, so an off-by-one digit silently disables the entry"
+            );
+        }
+    }
+
+    @Test
+    void theCommandsV3ConflictNamesTheUuidCommandsV3ActuallyDeclares() throws Exception {
+        JSONArray conflicts = (JSONArray) parse("BLine-Lib-2027.json").get("conflictsWith");
+        assertEquals(1, conflicts.size());
+
+        JSONObject commandsV3 = (JSONObject) conflicts.getFirst();
+        assertEquals(COMMANDS_V3_UUID, commandsV3.get("uuid"));
+        assertEquals("CommandsV3.json", commandsV3.get("offlineFileName"));
+        assertFalse(
+            ((String) commandsV3.get("errorMessage")).isBlank(),
+            "WPILib shows this string verbatim and has nothing else to show"
+        );
+    }
+
+    @Test
+    void theManifestRequiresTheCommandsV2Vendordep() throws Exception {
+        JSONArray requires = (JSONArray) parse("BLine-Lib-2027.json").get("requires");
+        assertEquals(1, requires.size());
+
+        JSONObject commandsV2 = (JSONObject) requires.getFirst();
+        assertEquals(COMMANDS_V2_UUID, commandsV2.get("uuid"));
+        assertEquals("CommandsV2.json", commandsV2.get("offlineFileName"));
+        assertTrue(
+            ((String) commandsV2.get("errorMessage")).contains("Commands v2"),
+            "NativeUtils prints this message and nothing else when the requirement is unmet"
+        );
+    }
+
+    @Test
+    void theCppHalfDeclaresTheSourcesZipThePublicationActuallyBuilds() throws Exception {
+        JSONObject bline =
+            (JSONObject) ((JSONArray) parse("BLine-Lib-2027.json").get("cppDependencies")).getFirst();
+
+        // publish.gradle builds both a -headers and a -sources zip; a consumer only
+        // receives the sources half if the manifest names its classifier.
+        assertEquals("headers", bline.get("headerClassifier"));
+        assertEquals("sources", bline.get("sourcesClassifier"));
     }
 
     private static JSONObject parse(String fileName) throws Exception {

@@ -195,3 +195,150 @@ model {
 tasks.named('test') {
     dependsOn 'generatePomFileForJavaPublication'
 }
+
+// ---------------------------------------------------------------------------
+// Maven hosting verification (CPP_PORT_PLAN.md phase 7)
+// ---------------------------------------------------------------------------
+//
+// The `maven` branch is served to GradleRIO as a plain static Maven tree over
+// raw.githubusercontent, which does no directory listing, no metadata generation
+// and no checksum validation of its own. Everything a consumer needs therefore has
+// to be laid out correctly by `publish` and pushed verbatim. This task checks the
+// staged tree against BLine-Lib-2027.json so the two cannot drift: every coordinate
+// the manifest names must exist at the path a consumer will GET, with the classifiers
+// the manifest's headerClassifier / sourcesClassifier / sharedLibrary fields imply,
+// and with checksums that match their files.
+//
+// It cannot verify the one thing that needs the network: that raw.githubusercontent
+// actually serves those paths once the branch exists. That is the hosting half of
+// the phase 7 acceptance pass.
+task verifyMavenTree {
+    description = 'Checks the staged Maven tree against the vendordep manifest.'
+    group = 'Verification'
+    dependsOn 'publish'
+
+    doLast {
+        def repo = file(releasesRepoUrl)
+        def manifest = new groovy.json.JsonSlurper().parse(file(vendordepFile))
+        def problems = []
+
+        def coordinateDir = { String groupId, String artifactId, String version ->
+            new File(repo, "${groupId.replace('.', '/')}/${artifactId}/${version}")
+        }
+
+        def require = { File f, String why ->
+            if (!f.isFile()) {
+                problems << "missing ${repo.toPath().relativize(f.toPath())} (${why})"
+                return false
+            }
+            return true
+        }
+
+        // A consumer resolving a fixed version GETs the artifact and its .sha1 next to
+        // it. Gradle compares them, so a truncated push is a checksum failure rather
+        // than a corrupt jar, but only if the checksums were published at all.
+        def requireChecksums = { File f ->
+            ['md5', 'sha1', 'sha256', 'sha512'].each { algorithm ->
+                def checksum = new File(f.parentFile, "${f.name}.${algorithm}")
+                if (require(checksum, "checksum for ${f.name}")) {
+                    def digest = java.security.MessageDigest
+                        .getInstance(algorithm == 'sha1' ? 'SHA-1' : algorithm.toUpperCase())
+                        .digest(f.bytes)
+                        .encodeHex()
+                        .toString()
+                    if (digest != checksum.text.trim()) {
+                        problems << "${checksum.name} does not match ${f.name}"
+                    }
+                }
+            }
+        }
+
+        if (manifest.version != pubVersion) {
+            problems << "manifest version ${manifest.version} != gradle project version ${pubVersion}"
+        }
+
+        // Java half: the jar plus a POM carrying the dependency block, because a
+        // consumer receives Commands v2 only through that POM.
+        manifest.javaDependencies.findAll { it.groupId == artifactGroupId }.each { dependency ->
+            def dir = coordinateDir(dependency.groupId, dependency.artifactId, dependency.version)
+            def jar = new File(dir, "${dependency.artifactId}-${dependency.version}.jar")
+            def pom = new File(dir, "${dependency.artifactId}-${dependency.version}.pom")
+            if (require(jar, 'java artifact')) {
+                requireChecksums(jar)
+            }
+            if (require(pom, 'java pom')) {
+                requireChecksums(pom)
+                if (!pom.text.contains('commandsv2-java')) {
+                    problems << "${pom.name} does not carry Commands v2; consumers would not receive it"
+                }
+            }
+        }
+
+        // C++ half. sharedLibrary: false means the consumer asks for the `static` and
+        // `staticdebug` classifiers; NativeUtils emits the shared pair alongside them
+        // and the release publishes all four, so all four are checked.
+        manifest.cppDependencies.each { dependency ->
+            def dir = coordinateDir(dependency.groupId, dependency.artifactId, dependency.version)
+            def prefix = "${dependency.artifactId}-${dependency.version}"
+
+            require(new File(dir, "${prefix}.pom"), 'cpp pom')
+
+            [dependency.headerClassifier, dependency.sourcesClassifier].each { classifier ->
+                if (classifier == null) {
+                    problems << 'cpp dependency declares no headerClassifier/sourcesClassifier'
+                    return
+                }
+                def zip = new File(dir, "${prefix}-${classifier}.zip")
+                if (require(zip, "cpp ${classifier} zip")) {
+                    requireChecksums(zip)
+                }
+            }
+
+            // Only platforms this host actually built are checked here; the release is
+            // gated on all five by the combine job in .github/workflows/ci.yml, which is
+            // the only place every platform's tree exists at once.
+            def built = dependency.binaryPlatforms.findAll { platform ->
+                new File(dir, "${prefix}-${platform}.zip").isFile()
+            }
+            if (built.isEmpty()) {
+                problems << "no binaryPlatforms were published at all"
+            }
+            built.each { platform ->
+                ['', 'debug', 'static', 'staticdebug'].each { suffix ->
+                    def zip = new File(dir, "${prefix}-${platform}${suffix}.zip")
+                    if (require(zip, "cpp ${platform}${suffix} binaries")) {
+                        requireChecksums(zip)
+                    }
+                }
+            }
+
+            def headers = new File(dir, "${prefix}-${dependency.headerClassifier}.zip")
+            if (headers.isFile()) {
+                def entries = new java.util.zip.ZipFile(headers).withCloseable { archive ->
+                    archive.entries().collect { it.name }
+                }
+                // The umbrella header is what a consumer includes to prove the install;
+                // everything it pulls in has to be in the same zip or that include fails.
+                fileTree('src/main/native/include').files.each { header ->
+                    def expected = file('src/main/native/include').toPath()
+                        .relativize(header.toPath()).toString().replace(File.separator, '/')
+                    if (!entries.contains(expected)) {
+                        problems << "headers zip is missing ${expected}"
+                    }
+                }
+                if (!entries.contains('LICENSE')) {
+                    problems << 'headers zip does not carry the LICENSE'
+                }
+            }
+        }
+
+        if (!problems.isEmpty()) {
+            throw new GradleException(
+                "The staged Maven tree does not match ${vendordepFile}:\n  "
+                    + problems.join('\n  ')
+            )
+        }
+
+        logger.lifecycle("Maven tree at ${repo} matches ${vendordepFile}.")
+    }
+}

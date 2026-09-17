@@ -1,0 +1,60 @@
+# Doxygen configuration for the BLine-Lib C++ line (CPP_PORT_PLAN.md phase 7).
+#
+# The Java half's API reference is Javadoc, published to GitHub Pages from main:/docs.
+# This is its C++ counterpart. Run it with `./gradlew doxygen`, which passes
+# PROJECT_NUMBER from the Gradle project version so the generated pages cannot claim a
+# version the build is not producing.
+#
+# Deliberately minimal: every tag not named here keeps its Doxygen default, so this
+# file stays readable and survives a Doxygen upgrade. Do not run `doxygen -u` on it --
+# that expands it to several hundred lines and strips these comments.
+#
+# Only the public headers are documented. src/main/native/cpp is implementation a
+# consumer never includes, and the vendordep ships only the headers zip as API.
+
+PROJECT_NAME           = "BLine-Lib"
+PROJECT_BRIEF          = "Rapid point-to-point autonomous path planning and tracking for FRC"
+OUTPUT_DIRECTORY       = build/docs/doxygen
+
+INPUT                  = src/main/native/include
+FILE_PATTERNS          = *.hpp
+RECURSIVE              = YES
+# bline/detail is the Java-semantics numeric shim, not consumer API.
+EXCLUDE                = src/main/native/include/bline/detail
+STRIP_FROM_PATH        = src/main/native/include
+STRIP_FROM_INC_PATH    = src/main/native/include
+
+# The headers are documented deliberately, so an undocumented entity is a defect
+# rather than something to paper over with EXTRACT_ALL.
+EXTRACT_ALL            = NO
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+# The headers document parameters in prose and reach for @param only where a
+# parameter needs more than the signature says. Requiring one tag per parameter would
+# report 150-odd warnings about deliberately written documentation.
+WARN_NO_PARAMDOC       = NO
+# The headers currently generate zero warnings, so any new one is a real omission.
+# FAIL_ON_WARNINGS still writes the HTML before failing, so the output is inspectable.
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+WARN_LOGFILE           = build/docs/doxygen/warnings.txt
+QUIET                  = YES
+
+JAVADOC_AUTOBRIEF      = YES
+BUILTIN_STL_SUPPORT    = YES
+SORT_MEMBER_DOCS       = NO
+SHOW_USED_FILES        = NO
+
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+GENERATE_TREEVIEW      = YES
+HTML_COLORSTYLE        = TOGGLE
+GENERATE_LATEX         = NO
+
+# Graphviz is not a build dependency of this repository, and the WPILib and units
+# types in these signatures have no nodes here anyway.
+HAVE_DOT               = NO
+
+# The units library's strong typedefs expand into unreadable template soup otherwise.
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES

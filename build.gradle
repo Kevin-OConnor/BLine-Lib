@@ -181,6 +181,66 @@ tasks.register('copyJavadocToDocs', Copy) {
 // GitHub Pages remains stable-only; compatibility artifacts still include the Javadoc jar.
 
 // ---------------------------------------------------------------------------
+// C++ API reference (CPP_PORT_PLAN.md phase 7)
+// ---------------------------------------------------------------------------
+//
+// Doxygen is the C++ counterpart to `javadoc` above. It is not wired into `build`:
+// Doxygen is not part of the WPILib toolchain, so requiring it would mean a
+// contributor who can compile the library still could not build it.
+//
+// The configuration lives in ./Doxyfile. Only PROJECT_NUMBER is supplied here, so
+// the generated pages cannot claim a version this build is not producing. Doxygen
+// reads a configuration from stdin when given `-`, and later assignments win, so
+// piping the file plus one override needs no generated copy of it.
+tasks.register('doxygen', Exec) {
+    description = 'Generates the C++ API reference into build/docs/doxygen/html'
+    group = 'Documentation'
+
+    inputs.file 'Doxyfile'
+    inputs.dir 'src/main/native/include'
+    outputs.dir layout.buildDirectory.dir('docs/doxygen')
+
+    commandLine 'doxygen', '-'
+    standardInput = new ByteArrayInputStream(
+        (file('Doxyfile').text + """
+PROJECT_NUMBER = ${project.version}
+""").bytes
+    )
+
+    doFirst {
+        // Doxygen writes WARN_LOGFILE into this directory and does not create it.
+        layout.buildDirectory.dir('docs/doxygen').get().asFile.mkdirs()
+    }
+
+    // An Exec task whose executable is missing fails with a bare "error=2", which
+    // sends people looking at the build rather than at their PATH.
+    doLast {
+        logger.lifecycle(
+            "C++ API reference written to "
+                + layout.buildDirectory.dir('docs/doxygen/html').get().asFile
+        )
+    }
+}
+
+tasks.named('doxygen').configure {
+    onlyIf {
+        def found = System.getenv('PATH')
+            .split(File.pathSeparator)
+            .any { dir ->
+                ['doxygen', 'doxygen.exe'].any { new File(dir, it).isFile() }
+            }
+        if (!found) {
+            throw new GradleException(
+                'doxygen is not on PATH. Install it from https://www.doxygen.nl/ '
+                    + '(or `apt install doxygen` / `brew install doxygen`) to build the '
+                    + 'C++ API reference. It is not needed for `./gradlew build`.'
+            )
+        }
+        return true
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Native library
 // ---------------------------------------------------------------------------
 
