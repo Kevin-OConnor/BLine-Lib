@@ -11,7 +11,9 @@
 
 #include <wpi/util/json.hpp>
 
-#include "bline/Path.hpp"
+#include "bline/path/HandoffMode.hpp"
+#include "bline/path/Path.hpp"
+#include "bline/path/ProjectDefaults.hpp"
 
 /**
  * Loads paths and global constraints from JSON.
@@ -51,7 +53,7 @@
  * exactly one object carries the keys, which is every document either editor
  * writes -- loads identically. See `JsonUtilsTest.cpp`.
  */
-namespace bline::JsonUtils {
+namespace bline::path::JsonPathCodec {
 
 /**
  * Path components parsed out of a document, before a Path is built from them.
@@ -133,6 +135,20 @@ ParsedPathComponents ParsePathComponents(
  *
  * @throws std::runtime_error if the file cannot be read or parsed.
  */
+/**
+ * Loads the whole project configuration from `<autosDir>/config.json`: the
+ * numerical defaults and the fallback handoff mode together.
+ *
+ * Reading does not install anything. Pass the result to Path::SetProjectDefaults
+ * to make it take effect.
+ *
+ * @throws std::runtime_error if the file cannot be read or parsed.
+ */
+ProjectDefaults LoadProjectDefaults(const std::filesystem::path& autosDir);
+
+/** The fallback handoff mode a parsed document declares, or kRadius. */
+HandoffMode ParseDefaultHandoffMode(const wpi::util::json& json);
+
 DefaultGlobalConstraints LoadGlobalConstraints(
     const std::filesystem::path& autosDir);
 
@@ -149,4 +165,4 @@ DefaultGlobalConstraints ParseDefaultGlobalConstraints(
  */
 const DefaultGlobalConstraints& FallbackGlobalConstraints();
 
-}  // namespace bline::JsonUtils
+}  // namespace bline::path::JsonPathCodec

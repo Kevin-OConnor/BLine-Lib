@@ -6,25 +6,37 @@
 /**
  * BLine-Lib, the C++ line: umbrella header.
  *
- * Including this pulls in every part of the library that has been ported so far.
- * Robot code that only needs one piece should include that header directly;
- * this exists so that a consumer verifying an install has one obvious thing to
- * include.
+ * Including this pulls in every part of the library. Robot code that only needs
+ * one piece should include that header directly; this exists so that a consumer
+ * verifying an install has one obvious thing to include.
  *
- * The namespace is `bline`, not the Java line's `frc.robot.lib.BLine`: vendordep
- * headers are installed into a shared include directory in the consuming robot
- * project and need a prefix that will not collide with the team's own code.
+ * The namespaces mirror the Java line's packages, one level down from `bline`
+ * so that a vendordep header tree installed beside the team's own code cannot
+ * collide with it:
  *
- * The whole library is ported (CPP_PORT_PLAN.md phases 2-6): the leaf
- * utilities, the path model, JSON loading, the `FollowPath` tracking command and
- * the `BLineField` / `BLineCommands` integration helpers.
+ *   - `bline::path`      the path model, its JSON codec and the prepared
+ *                        execution snapshot
+ *   - `bline::field`     field flipping and Field2d drawing
+ *   - `bline::following` the drivetrain-agnostic follower and its rate limiters
+ *   - `bline::commands`  the Commands v2 adapters
+ *
+ * `bline::following::FollowerSession` is the whole tracking engine with no
+ * dependency on a command framework. That separation is upstream's, and it is
+ * what lets the Python line wrap this code rather than re-implement it.
  */
 
-#include "bline/ChassisRateLimiter.hpp"
 #include "bline/Alerts.hpp"
-#include "bline/BLineCommands.hpp"
-#include "bline/BLineField.hpp"
-#include "bline/FlippingUtil.hpp"
-#include "bline/FollowPath.hpp"
-#include "bline/JsonUtils.hpp"
-#include "bline/Path.hpp"
+#include "bline/commands/BLineCommandsV2.hpp"
+#include "bline/commands/FollowPathV2.hpp"
+#include "bline/field/BLineField.hpp"
+#include "bline/field/FlippingUtil.hpp"
+#include "bline/following/DriveType.hpp"
+#include "bline/following/FollowerSession.hpp"
+#include "bline/following/HolonomicRateLimiter.hpp"
+#include "bline/following/TankRateLimiter.hpp"
+#include "bline/path/DriveDirection.hpp"
+#include "bline/path/HandoffMode.hpp"
+#include "bline/path/JsonPathCodec.hpp"
+#include "bline/path/Path.hpp"
+#include "bline/path/PreparedPath.hpp"
+#include "bline/path/ProjectDefaults.hpp"

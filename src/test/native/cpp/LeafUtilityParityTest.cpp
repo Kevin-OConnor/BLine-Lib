@@ -15,13 +15,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "BLineTestSupport.hpp"
-#include "bline/ChassisRateLimiter.hpp"
-#include "bline/FlippingUtil.hpp"
+#include "bline/following/HolonomicRateLimiter.hpp"
+#include "bline/field/FlippingUtil.hpp"
 #include "bline/detail/JavaMath.hpp"
 
 using namespace wpi::units::literals;  // NOLINT(build/namespaces)
 
-using bline::FlippingUtil::FieldSymmetry;
+using bline::field::FlippingUtil::FieldSymmetry;
 using bline::testsupport::FieldConfigGuard;
 using bline::testsupport::RequireMatchesJava;
 using wpi::math::ChassisVelocities;
@@ -172,37 +172,37 @@ void Replay(const Record& f) {
   const std::string& type = f[0];
 
   if (type == "FLIP_POSITION") {
-    bline::FlippingUtil::SetSymmetryType(ParseSymmetry(f[1]));
-    bline::FlippingUtil::SetFieldSizeX(ParseDouble(f[2]));
-    bline::FlippingUtil::SetFieldSizeY(ParseDouble(f[3]));
-    Translation2d out = bline::FlippingUtil::FlipFieldPosition(Translation2d{
+    bline::field::FlippingUtil::SetSymmetryType(ParseSymmetry(f[1]));
+    bline::field::FlippingUtil::SetFieldSizeX(ParseDouble(f[2]));
+    bline::field::FlippingUtil::SetFieldSizeY(ParseDouble(f[3]));
+    Translation2d out = bline::field::FlippingUtil::FlipFieldPosition(Translation2d{
         wpi::units::meter_t{ParseDouble(f[4])},
         wpi::units::meter_t{ParseDouble(f[5])}});
     RequireMatchesJava(ParseDouble(f[6]), out.X().value());
     RequireMatchesJava(ParseDouble(f[7]), out.Y().value());
   } else if (type == "FLIP_ROTATION") {
-    bline::FlippingUtil::SetSymmetryType(ParseSymmetry(f[1]));
+    bline::field::FlippingUtil::SetSymmetryType(ParseSymmetry(f[1]));
     Rotation2d out =
-        bline::FlippingUtil::FlipFieldRotation(FromRadians(ParseDouble(f[2])));
+        bline::field::FlippingUtil::FlipFieldRotation(FromRadians(ParseDouble(f[2])));
     RequireMatchesJava(ParseDouble(f[3]), out.Cos());
     RequireMatchesJava(ParseDouble(f[4]), out.Sin());
     RequireMatchesJava(ParseDouble(f[5]), out.Radians().value());
   } else if (type == "MIRROR_POSITION") {
-    bline::FlippingUtil::SetFieldSizeY(ParseDouble(f[1]));
-    Translation2d out = bline::FlippingUtil::MirrorFieldPosition(Translation2d{
+    bline::field::FlippingUtil::SetFieldSizeY(ParseDouble(f[1]));
+    Translation2d out = bline::field::FlippingUtil::MirrorFieldPosition(Translation2d{
         wpi::units::meter_t{ParseDouble(f[2])},
         wpi::units::meter_t{ParseDouble(f[3])}});
     RequireMatchesJava(ParseDouble(f[4]), out.X().value());
     RequireMatchesJava(ParseDouble(f[5]), out.Y().value());
   } else if (type == "MIRROR_ROTATION") {
     Rotation2d out =
-        bline::FlippingUtil::MirrorFieldRotation(FromRadians(ParseDouble(f[1])));
+        bline::field::FlippingUtil::MirrorFieldRotation(FromRadians(ParseDouble(f[1])));
     RequireMatchesJava(ParseDouble(f[2]), out.Cos());
     RequireMatchesJava(ParseDouble(f[3]), out.Sin());
     RequireMatchesJava(ParseDouble(f[4]), out.Radians().value());
   } else if (type == "FLIP_SPEEDS") {
-    bline::FlippingUtil::SetSymmetryType(ParseSymmetry(f[1]));
-    ChassisVelocities out = bline::FlippingUtil::FlipFieldSpeeds(
+    bline::field::FlippingUtil::SetSymmetryType(ParseSymmetry(f[1]));
+    ChassisVelocities out = bline::field::FlippingUtil::FlipFieldSpeeds(
         ChassisVelocities{wpi::units::meters_per_second_t{ParseDouble(f[2])},
                           wpi::units::meters_per_second_t{ParseDouble(f[3])},
                           wpi::units::radians_per_second_t{ParseDouble(f[4])}});
@@ -210,7 +210,7 @@ void Replay(const Record& f) {
     RequireMatchesJava(ParseDouble(f[6]), out.vy.value());
     RequireMatchesJava(ParseDouble(f[7]), out.omega.value());
   } else if (type == "FLIP_FEEDFORWARDS" || type == "FLIP_FEEDFORWARD_YS") {
-    bline::FlippingUtil::SetSymmetryType(ParseSymmetry(f[1]));
+    bline::field::FlippingUtil::SetSymmetryType(ParseSymmetry(f[1]));
     std::size_t n = static_cast<std::size_t>(std::stoul(f[2]));
     std::vector<double> in;
     in.reserve(n);
@@ -218,14 +218,14 @@ void Replay(const Record& f) {
       in.push_back(ParseDouble(f[3 + i]));
     }
     std::vector<double> out = type == "FLIP_FEEDFORWARDS"
-                                  ? bline::FlippingUtil::FlipFeedforwards(in)
-                                  : bline::FlippingUtil::FlipFeedforwardYs(in);
+                                  ? bline::field::FlippingUtil::FlipFeedforwards(in)
+                                  : bline::field::FlippingUtil::FlipFeedforwardYs(in);
     REQUIRE(out.size() == n);
     for (std::size_t i = 0; i < n; ++i) {
       RequireMatchesJava(ParseDouble(f[3 + n + i]), out[i]);
     }
   } else if (type == "RATE_LIMIT") {
-    ChassisVelocities out = bline::ChassisRateLimiter::Limit(
+    ChassisVelocities out = bline::following::HolonomicRateLimiter::Limit(
         ChassisVelocities{wpi::units::meters_per_second_t{ParseDouble(f[1])},
                           wpi::units::meters_per_second_t{ParseDouble(f[2])},
                           wpi::units::radians_per_second_t{ParseDouble(f[3])}},

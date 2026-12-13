@@ -1,7 +1,9 @@
 // Copyright (c) BLine-Lib contributors.
 // Licensed under the BSD 3-Clause License. See LICENSE for details.
 
-#include "bline/JsonUtils.hpp"
+#include "bline/path/JsonPathCodec.hpp"
+
+#include "bline/path/ProjectDefaults.hpp"
 
 #include <array>
 #include <cerrno>
@@ -17,7 +19,7 @@
 
 #include "bline/Alerts.hpp"
 
-namespace bline::JsonUtils {
+namespace bline::path::JsonPathCodec {
 
 namespace {
 
@@ -348,6 +350,37 @@ std::optional<double> ReadHandoffRadius(const json& translationJson) {
   return std::nullopt;
 }
 
+/**
+ * Reads an element's or a document's handoff mode.
+ *
+ * Case-insensitive, matching Java's `HandoffMode.valueOf(name.toUpperCase())`.
+ * An unrecognised spelling is an error rather than a silent fallback: the
+ * difference between radius and progress handoffs is visible on the field, so
+ * a typo must not quietly pick one.
+ */
+std::optional<HandoffMode> ReadHandoffMode(const json* value,
+                                           std::string_view context) {
+  if (value == nullptr || value->is_null()) {
+    return std::nullopt;
+  }
+  if (!value->is_string()) {
+    throw std::runtime_error{
+        std::format("{}: expected a string handoff mode", context)};
+  }
+  std::string name{value->get_string()};
+  for (char& c : name) {
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  }
+  if (name == "RADIUS") {
+    return HandoffMode::kRadius;
+  }
+  if (name == "PROGRESS") {
+    return HandoffMode::kProgress;
+  }
+  throw std::runtime_error{std::format(
+      "{}: expected \"radius\" or \"progress\", received {}", context, name)};
+}
+
 std::optional<TranslationTarget> ParseTranslationTarget(const json& node) {
   const json* x = node.lookup("x_meters");
   const json* y = node.lookup("y_meters");
@@ -360,7 +393,8 @@ std::optional<TranslationTarget> ParseTranslationTarget(const json& node) {
   return TranslationTarget{
       wpi::math::Translation2d{wpi::units::meter_t{x->get_number()},
                                wpi::units::meter_t{y->get_number()}},
-      ReadHandoffRadius(node)};
+      ReadHandoffRadius(node),
+      ReadHandoffMode(node.lookup("handoff_mode"), "handoff_mode")};
 }
 
 std::optional<RotationTarget> ParseRotationTarget(const json& node) {
@@ -529,11 +563,36 @@ json ParseOrThrow(std::string_view text, const std::string& what) {
   return std::move(*parsed);
 }
 
+/** The document's tank drive direction, defaulting to forward. */
+DriveDirection ReadDriveDirection(const json& rootJson) {
+  const json* raw = rootJson.lookup("tank_drive_direction");
+  if (raw == nullptr || raw->is_null()) {
+    return DriveDirection::kForward;
+  }
+  if (raw->is_string()) {
+    const std::string_view name = raw->get_string();
+    if (name == "forward") {
+      return DriveDirection::kForward;
+    }
+    if (name == "backward") {
+      return DriveDirection::kBackward;
+    }
+  }
+  throw std::runtime_error{
+      "tank_drive_direction: expected \"forward\" or \"backward\""};
+}
+
 Path BuildPathFromJson(const json& rootJson,
                        std::optional<DefaultGlobalConstraints> globals) {
   ParsedPathComponents components =
       ParsePathComponents(rootJson, std::move(globals));
-  return components.ToPath();
+  Path path = components.ToPath();
+  if (std::optional<HandoffMode> mode =
+          ReadHandoffMode(rootJson.lookup("handoff_mode"), "handoff_mode")) {
+    path.SetHandoffMode(*mode);
+  }
+  path.SetTankDriveDirection(ReadDriveDirection(rootJson));
+  return path;
 }
 
 }  // namespace
@@ -600,11 +659,28 @@ DefaultGlobalConstraints ParseDefaultGlobalConstraints(const json& rootJson) {
 
 DefaultGlobalConstraints LoadGlobalConstraints(
     const std::filesystem::path& autosDir) {
+  return LoadProjectDefaults(autosDir).constraints;
+}
+
+ProjectDefaults LoadProjectDefaults(const std::filesystem::path& autosDir) {
   const std::filesystem::path config = autosDir / "config.json";
   const std::string contents = ReadWholeFile(config);
-  return ParseDefaultGlobalConstraints(
-      ParseOrThrow(contents, "Failed to load global constraints from " +
-                                 config.string()));
+  const json document = ParseOrThrow(
+      contents, "Failed to load global constraints from " + config.string());
+  return ProjectDefaults{
+      ParseDefaultGlobalConstraints(document),
+      ParseDefaultHandoffMode(document)};
+}
+
+HandoffMode ParseDefaultHandoffMode(const json& rootJson) {
+  // The same forgiving lookup every other global uses: the preferred container
+  // first, then the document root, then anywhere. A document that does not say
+  // keeps the radius behaviour every path had before handoff modes existed.
+  const json* value = LookupValueByKeys(
+      GetNestedObject(&rootJson, "kinematic_constraints"), &rootJson,
+      "default_handoff_mode");
+  return ReadHandoffMode(value, "default_handoff_mode")
+      .value_or(HandoffMode::kRadius);
 }
 
 ParsedPathComponents ParsePathComponents(
@@ -656,4 +732,4 @@ Path LoadPathFromJsonString(
   return BuildPathFromJson(document, defaultGlobalConstraints);
 }
 
-}  // namespace bline::JsonUtils
+}  // namespace bline::path::JsonPathCodec

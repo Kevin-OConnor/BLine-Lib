@@ -1,11 +1,11 @@
 // Copyright (c) BLine-Lib contributors.
 // Licensed under the BSD 3-Clause License. See LICENSE for details.
 
-#include "bline/BLineCommands.hpp"
+#include "bline/commands/BLineCommandsV2.hpp"
 
 #include <utility>
 
-namespace bline::BLineCommands {
+namespace bline::commands::BLineCommandsV2 {
 
 std::vector<wpi::cmd::CommandPtr> ProxyAll(
     std::vector<wpi::cmd::CommandPtr>&& commands) {
@@ -73,4 +73,4 @@ wpi::cmd::CommandPtr Deadline(wpi::cmd::CommandPtr&& deadline,
                             ProxyAll(std::move(others)));
 }
 
-}  // namespace bline::BLineCommands
+}  // namespace bline::commands::BLineCommandsV2

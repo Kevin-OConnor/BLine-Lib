@@ -22,7 +22,7 @@
  * A namespace rather than a class of statics: the Java form exists because Java
  * has no free functions, and the call sites read identically either way.
  */
-namespace bline::FlippingUtil {
+namespace bline::field::FlippingUtil {
 
 /** The type of symmetry for the current field. */
 enum class FieldSymmetry {
@@ -169,4 +169,4 @@ std::vector<double> FlipFeedforwardXs(std::span<const double> feedforwardXs);
  */
 std::vector<double> FlipFeedforwardYs(std::span<const double> feedforwardYs);
 
-}  // namespace bline::FlippingUtil
+}  // namespace bline::field::FlippingUtil

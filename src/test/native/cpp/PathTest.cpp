@@ -13,20 +13,20 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "BLineTestSupport.hpp"
-#include "bline/FlippingUtil.hpp"
-#include "bline/Path.hpp"
+#include "bline/field/FlippingUtil.hpp"
+#include "bline/path/Path.hpp"
 
 using namespace wpi::units::literals;  // NOLINT(build/namespaces)
 
-using bline::ConstrainedPathElement;
-using bline::DefaultGlobalConstraints;
-using bline::EventTrigger;
-using bline::Path;
-using bline::PathConstraints;
-using bline::PathElement;
-using bline::RotationTarget;
-using bline::TranslationTarget;
-using bline::Waypoint;
+using bline::path::ConstrainedPathElement;
+using bline::path::DefaultGlobalConstraints;
+using bline::path::EventTrigger;
+using bline::path::Path;
+using bline::path::PathConstraints;
+using bline::path::PathElement;
+using bline::path::RotationTarget;
+using bline::path::TranslationTarget;
+using bline::path::Waypoint;
 using bline::testsupport::FieldConfigGuard;
 using bline::testsupport::GlobalConstraintsGuard;
 using bline::testsupport::kTestGlobals;
@@ -98,62 +98,90 @@ TEST_CASE("GetTranslations handles a single point and an invalid path",
 
 TEST_CASE("An empty path is invalid and says so", "[path]") {
   GlobalConstraintsGuard guard;
-  AlertCapture alerts;
 
   Path path = MakePath({});
   REQUIRE_FALSE(path.IsValid());
-  REQUIRE(alerts.Contains("Path cannot be empty"));
+  REQUIRE(path.ElementValidationError() == "Path has no destination");
 }
 
-TEST_CASE("A lone rotation target is invalid but a lone event trigger is not",
-          "[path]") {
+TEST_CASE("Validation is silent", "[path]") {
   GlobalConstraintsGuard guard;
   AlertCapture alerts;
 
+  // Asking whether a path is valid must not raise the diagnostics that
+  // following it would. Upstream moved validation off the constructor and onto
+  // a fresh snapshot per execution, so a dashboard that polls IsValid() would
+  // otherwise spam the alert group.
+  REQUIRE_FALSE(MakePath({}).IsValid());
   REQUIRE_FALSE(MakePath({RotationTarget{Rotation2d{}, 0.5}}).IsValid());
-  REQUIRE(alerts.Contains("single rotation target"));
-
-  // Java's single-element check rejects only RotationTarget, so a lone event
-  // trigger passes validation. Odd, and preserved.
-  REQUIRE(MakePath({EventTrigger{0.5, "shoot"}}).IsValid());
+  REQUIRE(alerts.Texts().empty());
 }
 
-TEST_CASE("Both endpoints must be a waypoint or a translation target",
+TEST_CASE("The last element must be a waypoint or a translation target",
           "[path]") {
   GlobalConstraintsGuard guard;
 
-  {
-    AlertCapture alerts;
-    Path path = MakePath({RotationTarget{Rotation2d{}, 0.0},
-                          TranslationTarget{1.0, 0.0}});
-    REQUIRE_FALSE(path.IsValid());
-    // The message names both offending types, which is why PathElementTypeName
-    // has to agree with Java's getSimpleName().
-    REQUIRE(alerts.Contains("First element is: RotationTarget"));
-    REQUIRE(alerts.Contains("Last element is: TranslationTarget"));
-  }
-  {
-    AlertCapture alerts;
-    REQUIRE_FALSE(MakePath({TranslationTarget{0.0, 0.0},
-                            EventTrigger{1.0, "stop"}})
-                      .IsValid());
-    REQUIRE(alerts.Contains("Last element is: EventTrigger"));
-  }
-  REQUIRE(MakePath({TranslationTarget{0.0, 0.0}, RotationTarget{Rotation2d{}, 0.5},
+  // Only the last element is constrained now. A leading rotation target is
+  // legitimate: it says what heading to hold on the way to the first
+  // destination, and the execution origin is the measured pose.
+  Path leadingRotation = MakePath(
+      {RotationTarget{Rotation2d{}, 0.0}, TranslationTarget{1.0, 0.0}});
+  REQUIRE(leadingRotation.IsValid());
+
+  Path trailingEvent =
+      MakePath({TranslationTarget{0.0, 0.0}, EventTrigger{1.0, "stop"}});
+  REQUIRE_FALSE(trailingEvent.IsValid());
+  REQUIRE(trailingEvent.ElementValidationError() ==
+          "The last element must be a waypoint or translation target");
+
+  REQUIRE(MakePath({TranslationTarget{0.0, 0.0},
+                    RotationTarget{Rotation2d{}, 0.5},
                     Waypoint{1.0, 0.0, Rotation2d{}}})
               .IsValid());
 }
 
-TEST_CASE("Adding elements does not re-run validation", "[path]") {
+TEST_CASE("A lone rotation target or event trigger has no destination",
+          "[path]") {
   GlobalConstraintsGuard guard;
-  AlertCapture alerts;
 
-  // Java validates only in the constructor, so a path made valid or invalid
-  // afterwards keeps whatever flag it was born with.
+  // The previous line accepted a lone event trigger, because its single-element
+  // check rejected only RotationTarget. Upstream's rule is about the last
+  // element, so both are now rejected for the same reason.
+  REQUIRE_FALSE(MakePath({RotationTarget{Rotation2d{}, 0.5}}).IsValid());
+  REQUIRE_FALSE(MakePath({EventTrigger{0.5, "shoot"}}).IsValid());
+}
+
+TEST_CASE("Validity is recomputed, not latched", "[path]") {
+  GlobalConstraintsGuard guard;
+
+  // The previous line validated once in the constructor, so a path made valid
+  // afterwards kept the flag it was born with. Following now prepares a fresh
+  // snapshot every execution, and IsValid() reports what that would find.
   Path path = MakePath({RotationTarget{Rotation2d{}, 0.5}});
   REQUIRE_FALSE(path.IsValid());
   path.AddPathElement(TranslationTarget{1.0, 0.0});
-  REQUIRE_FALSE(path.IsValid());
+  REQUIRE(path.IsValid());
+}
+
+TEST_CASE("Non-finite coordinates and out-of-range ratios are rejected",
+          "[path]") {
+  GlobalConstraintsGuard guard;
+
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  REQUIRE_FALSE(MakePath({TranslationTarget{0.0, 0.0},
+                          TranslationTarget{nan, 1.0}})
+                    .IsValid());
+  REQUIRE_FALSE(MakePath({TranslationTarget{0.0, 0.0},
+                          RotationTarget{Rotation2d{}, 1.5},
+                          TranslationTarget{1.0, 0.0}})
+                    .IsValid());
+  REQUIRE_FALSE(MakePath({TranslationTarget{0.0, 0.0},
+                          EventTrigger{-0.1, "early"},
+                          TranslationTarget{1.0, 0.0}})
+                    .IsValid());
+  REQUIRE_FALSE(MakePath({TranslationTarget{0.0, 0.0},
+                          TranslationTarget{1.0, 0.0, -1.0}})
+                    .IsValid());
 }
 
 // --- Element accessors -----------------------------------------------------
@@ -228,10 +256,10 @@ TEST_CASE("Expansion carries the waypoint constraint into both halves",
       path.GetPathElementsWithConstraintsNoWaypoints();
 
   RequireNear(kTestGlobals.maxVelocityMetersPerSec,
-              std::get<bline::TranslationTargetConstraint>(*expanded[0].second)
+              std::get<bline::path::TranslationTargetConstraint>(*expanded[0].second)
                   .maxVelocityMetersPerSec);
   RequireNear(kTestGlobals.maxVelocityDegPerSec,
-              std::get<bline::RotationTargetConstraint>(*expanded[1].second)
+              std::get<bline::path::RotationTargetConstraint>(*expanded[1].second)
                   .maxVelocityDegPerSec);
 }
 
@@ -260,56 +288,53 @@ TEST_CASE("An invalid path resolves to nothing", "[path]") {
 
 // --- Flip, mirror, undo ----------------------------------------------------
 
-TEST_CASE("Flip moves the path to the other alliance and latches", "[path]") {
+TEST_CASE("SetFlipped moves the path to the other alliance", "[path]") {
   GlobalConstraintsGuard globalsGuard;
   FieldConfigGuard fieldGuard;
-  bline::FlippingUtil::SetFieldSizeX(18.0);
-  bline::FlippingUtil::SetFieldSizeY(9.0);
+  bline::field::FlippingUtil::SetFieldSizeX(18.0);
+  bline::field::FlippingUtil::SetFieldSizeY(9.0);
 
   Path path = MakePath({Waypoint{1.25, 2.5, Rotation2d{}},
                         TranslationTarget{3.0, 4.0}});
-  path.Flip();
+  path.SetFlipped(true);
 
   REQUIRE(path.IsFlipped());
   RequireTranslationNear(Meters(16.75, 6.5), path.GetTranslations()[0]);
   RequireTranslationNear(Meters(15.0, 5.0), path.GetTranslations()[1]);
-
-  // Flipping again is a no-op, not a second flip.
-  path.Flip();
-  RequireTranslationNear(Meters(16.75, 6.5), path.GetTranslations()[0]);
 }
 
-TEST_CASE("Flip forces rotational symmetry and restores the previous setting",
+TEST_CASE("Flipping is a half-turn whatever the field's symmetry is",
           "[path]") {
   GlobalConstraintsGuard globalsGuard;
   FieldConfigGuard fieldGuard;
-  bline::FlippingUtil::SetFieldSizeX(18.0);
-  bline::FlippingUtil::SetFieldSizeY(9.0);
-  bline::FlippingUtil::SetSymmetryType(
-      bline::FlippingUtil::FieldSymmetry::kMirrored);
+  bline::field::FlippingUtil::SetFieldSizeX(18.0);
+  bline::field::FlippingUtil::SetFieldSizeY(9.0);
+  bline::field::FlippingUtil::SetSymmetryType(
+      bline::field::FlippingUtil::FieldSymmetry::kMirrored);
 
   Path path = MakePath({TranslationTarget{1.25, 2.5}, TranslationTarget{3.0, 4.0}});
-  path.Flip();
+  path.SetFlipped(true);
 
   // Both axes moved, which is the rotational result. Mirrored symmetry would
-  // have left Y alone.
+  // have left Y alone. The transform is written out rather than routed through
+  // FlippingUtil precisely so that the caller's symmetry setting is irrelevant
+  // here -- and, below, untouched.
   RequireTranslationNear(Meters(16.75, 6.5), path.GetTranslations()[0]);
-  // And the caller's symmetry setting survives.
-  REQUIRE(bline::FlippingUtil::GetSymmetryType() ==
-          bline::FlippingUtil::FieldSymmetry::kMirrored);
+  REQUIRE(bline::field::FlippingUtil::GetSymmetryType() ==
+          bline::field::FlippingUtil::FieldSymmetry::kMirrored);
 }
 
-TEST_CASE("UndoFlip returns the path and clears the latch", "[path]") {
+TEST_CASE("SetFlipped(false) returns the path exactly", "[path]") {
   GlobalConstraintsGuard globalsGuard;
   FieldConfigGuard fieldGuard;
-  bline::FlippingUtil::SetFieldSizeX(18.0);
-  bline::FlippingUtil::SetFieldSizeY(9.0);
+  bline::field::FlippingUtil::SetFieldSizeX(18.0);
+  bline::field::FlippingUtil::SetFieldSizeY(9.0);
 
   Path path = MakePath({Waypoint{1.25, 2.5, Rotation2d{30_deg}},
                         TranslationTarget{3.0, 4.0}});
 
-  path.Flip();
-  path.UndoFlip();
+  path.SetFlipped(true);
+  path.SetFlipped(false);
 
   REQUIRE_FALSE(path.IsFlipped());
   RequireTranslationNear(Meters(1.25, 2.5), path.GetTranslations()[0]);
@@ -318,38 +343,58 @@ TEST_CASE("UndoFlip returns the path and clears the latch", "[path]") {
       Rotation2d{30_deg},
       std::get<Waypoint>(path.GetElement(0)).rotationTarget.rotation);
 
-  // Undoing when not flipped does nothing.
-  path.UndoFlip();
+  // Asking for a state it is already in does nothing.
+  path.SetFlipped(false);
   RequireTranslationNear(Meters(1.25, 2.5), path.GetTranslations()[0]);
 }
 
-TEST_CASE("Mirror is not latched and is its own inverse", "[path]") {
+TEST_CASE("SetMirrored reflects across the field width", "[path]") {
   GlobalConstraintsGuard globalsGuard;
   FieldConfigGuard fieldGuard;
-  bline::FlippingUtil::SetFieldSizeY(9.0);
+  bline::field::FlippingUtil::SetFieldSizeY(9.0);
 
   Path path = MakePath({TranslationTarget{1.25, 2.5}, TranslationTarget{3.0, 4.0}});
 
-  path.Mirror();
+  path.SetMirrored(true);
   RequireTranslationNear(Meters(1.25, 6.5), path.GetTranslations()[0]);
+  REQUIRE(path.IsMirrored());
   REQUIRE_FALSE(path.IsFlipped());
 
-  path.Mirror();
+  path.SetMirrored(false);
   RequireTranslationNear(Meters(1.25, 2.5), path.GetTranslations()[0]);
+  REQUIRE_FALSE(path.IsMirrored());
 }
 
-TEST_CASE("Flip and mirror leave an invalid path alone", "[path]") {
-  GlobalConstraintsGuard globalsGuard;
+TEST_CASE("Flip and mirror are latched, idempotent state", "[path]") {
+  GlobalConstraintsGuard guard;
   FieldConfigGuard fieldGuard;
-  AlertCapture alerts;
 
-  Path path = MakePath({RotationTarget{Rotation2d{45_deg}, 0.5}});
-  path.Flip();
-  path.Mirror();
+  Path path = MakePath({TranslationTarget{1.0, 1.0}, TranslationTarget{3.0, 1.0}});
+  const double originalX = path.GetTranslations().front().X().value();
 
+  path.SetFlipped(true);
+  REQUIRE(path.IsFlipped());
+  const double flippedX = path.GetTranslations().front().X().value();
+  REQUIRE(flippedX != originalX);
+
+  // Repeating the same value does nothing, where the previous line's Mirror()
+  // toggled and Flip() short-circuited on an internal latch.
+  path.SetFlipped(true);
+  REQUIRE_THAT(path.GetTranslations().front().X().value(),
+               Catch::Matchers::WithinAbs(flippedX, 1e-12));
+
+  path.SetFlipped(false);
   REQUIRE_FALSE(path.IsFlipped());
-  RequireRotationNear(Rotation2d{45_deg},
-                      std::get<RotationTarget>(path.GetElement(0)).rotation);
+  REQUIRE_THAT(path.GetTranslations().front().X().value(),
+               Catch::Matchers::WithinAbs(originalX, 1e-12));
+
+  path.SetMirrored(true);
+  REQUIRE(path.IsMirrored());
+  path.SetMirrored(true);
+  path.SetMirrored(false);
+  REQUIRE_FALSE(path.IsMirrored());
+  REQUIRE_THAT(path.GetTranslations().front().Y().value(),
+               Catch::Matchers::WithinAbs(1.0, 1e-12));
 }
 
 // --- Start pose ------------------------------------------------------------
@@ -479,13 +524,13 @@ TEST_CASE("The pose supplier is called once, before the validity check",
 
 // --- Copy and global constraints -------------------------------------------
 
-TEST_CASE("Copy is deep and preserves the flipped and valid flags", "[path]") {
+TEST_CASE("Copy is deep and preserves the transform state", "[path]") {
   GlobalConstraintsGuard globalsGuard;
   FieldConfigGuard fieldGuard;
 
   Path original = MakePath({Waypoint{1.0, 2.0, Rotation2d{}},
                             TranslationTarget{3.0, 4.0}});
-  original.Flip();
+  original.SetFlipped(true);
 
   Path copy = original.Copy();
   REQUIRE(copy.IsFlipped());

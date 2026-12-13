@@ -1,13 +1,13 @@
 // Copyright (c) BLine-Lib contributors.
 // Licensed under the BSD 3-Clause License. See LICENSE for details.
 
-#include "bline/ChassisRateLimiter.hpp"
+#include "bline/following/HolonomicRateLimiter.hpp"
 
 #include <cmath>
 
 #include "bline/detail/JavaMath.hpp"
 
-namespace bline::ChassisRateLimiter {
+namespace bline::following::HolonomicRateLimiter {
 
 wpi::math::ChassisVelocities Limit(
     const wpi::math::ChassisVelocities& desiredSpeeds,
@@ -68,4 +68,4 @@ wpi::math::ChassisVelocities Limit(
           lastOmega + obtainableOmegaAcceleration * dt}};
 }
 
-}  // namespace bline::ChassisRateLimiter
+}  // namespace bline::following::HolonomicRateLimiter

@@ -12,21 +12,21 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "BLineTestSupport.hpp"
-#include "bline/Path.hpp"
+#include "bline/path/Path.hpp"
 
 using namespace wpi::units::literals;  // NOLINT(build/namespaces)
 
-using bline::DefaultGlobalConstraints;
-using bline::Path;
-using bline::PathConstraints;
-using bline::PathElement;
-using bline::RangedConstraint;
-using bline::RotationTarget;
-using bline::RotationTargetConstraint;
-using bline::TranslationTarget;
-using bline::TranslationTargetConstraint;
-using bline::Waypoint;
-using bline::WaypointConstraint;
+using bline::path::DefaultGlobalConstraints;
+using bline::path::Path;
+using bline::path::PathConstraints;
+using bline::path::PathElement;
+using bline::path::RangedConstraint;
+using bline::path::RotationTarget;
+using bline::path::RotationTargetConstraint;
+using bline::path::TranslationTarget;
+using bline::path::TranslationTargetConstraint;
+using bline::path::Waypoint;
+using bline::path::WaypointConstraint;
 using bline::testsupport::GlobalConstraintsGuard;
 using bline::testsupport::kTestGlobals;
 using bline::testsupport::AlertCapture;
@@ -83,7 +83,7 @@ TEST_CASE("Ranged minimum constraints resolve only inside their ordinal ranges",
                         TranslationTarget{2.0, 0.0}},
                        constraints);
 
-  std::vector<bline::ConstrainedPathElement> resolved =
+  std::vector<bline::path::ConstrainedPathElement> resolved =
       path.GetPathElementsWithConstraints();
   REQUIRE(resolved.size() == 4);
 
@@ -121,7 +121,7 @@ TEST_CASE("A minimum above its maximum warns and falls back to the global "
   // The vector has to be named: binding a reference through
   // GetPathElementsWithConstraints()[0].second would leave it dangling, because
   // lifetime extension does not reach through a subscript.
-  std::vector<bline::ConstrainedPathElement> elements =
+  std::vector<bline::path::ConstrainedPathElement> elements =
       path.GetPathElementsWithConstraints();
   const auto& resolved =
       std::get<TranslationTargetConstraint>(*elements[0].second);
@@ -175,7 +175,7 @@ TEST_CASE("Translation and rotation ordinals are counted separately",
                         TranslationTarget{1.0, 0.0}},
                        constraints);
 
-  std::vector<bline::ConstrainedPathElement> resolved =
+  std::vector<bline::path::ConstrainedPathElement> resolved =
       path.GetPathElementsWithConstraints();
   RequireNear(kTestGlobals.maxVelocityMetersPerSec,
               std::get<TranslationTargetConstraint>(*resolved[0].second)
@@ -195,7 +195,7 @@ TEST_CASE("A waypoint advances both ordinals", "[pathconstraints]") {
                         Waypoint{1.0, 0.0, Rotation2d{}}},
                        constraints);
 
-  std::vector<bline::ConstrainedPathElement> resolved =
+  std::vector<bline::path::ConstrainedPathElement> resolved =
       path.GetPathElementsWithConstraints();
   const auto& first = std::get<WaypointConstraint>(*resolved[0].second);
   const auto& second = std::get<WaypointConstraint>(*resolved[1].second);
@@ -252,7 +252,7 @@ TEST_CASE("A minimum equal to its maximum is not a conflict",
                                     .SetMinVelocityMetersPerSec(2.0);
   Path path = MakePath({TranslationTarget{1.0, 0.0}}, constraints);
 
-  std::vector<bline::ConstrainedPathElement> elements =
+  std::vector<bline::path::ConstrainedPathElement> elements =
       path.GetPathElementsWithConstraints();
   const auto& resolved =
       std::get<TranslationTargetConstraint>(*elements[0].second);
@@ -275,7 +275,7 @@ TEST_CASE("The rotation half conflicts independently of the translation half",
                         Waypoint{1.0, 0.0, Rotation2d{}}},
                        constraints);
 
-  std::vector<bline::ConstrainedPathElement> elements =
+  std::vector<bline::path::ConstrainedPathElement> elements =
       path.GetPathElementsWithConstraints();
   const auto& resolved = std::get<WaypointConstraint>(*elements[0].second);
 

@@ -17,16 +17,16 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "BLineTestSupport.hpp"
-#include "bline/JsonUtils.hpp"
-#include "bline/Path.hpp"
+#include "bline/path/JsonPathCodec.hpp"
+#include "bline/path/Path.hpp"
 
-using bline::DefaultGlobalConstraints;
-using bline::EventTrigger;
-using bline::Path;
-using bline::PathConstraints;
-using bline::RotationTarget;
-using bline::TranslationTarget;
-using bline::Waypoint;
+using bline::path::DefaultGlobalConstraints;
+using bline::path::EventTrigger;
+using bline::path::Path;
+using bline::path::PathConstraints;
+using bline::path::RotationTarget;
+using bline::path::TranslationTarget;
+using bline::path::Waypoint;
 using bline::testsupport::AlertCapture;
 using bline::testsupport::GlobalConstraintsGuard;
 using wpi::math::Translation2d;
@@ -122,7 +122,7 @@ TEST_CASE("Global constraints load from a kinematic_constraints block",
     })");
 
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(dir.Get());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get());
 
   RequireNear(5.1, constraints.maxVelocityMetersPerSec);
   RequireNear(6.2, constraints.maxAccelerationMetersPerSec2);
@@ -156,7 +156,7 @@ TEST_CASE("Global constraints fall back to a recursive alias lookup",
     })");
 
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(dir.Get());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get());
 
   RequireNear(3.2, constraints.maxVelocityMetersPerSec);
   RequireNear(4.4, constraints.maxAccelerationMetersPerSec2);
@@ -190,7 +190,7 @@ TEST_CASE("kinematic_constraints wins over legacy top-level values",
     })");
 
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(dir.Get());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get());
 
   RequireNear(5.6, constraints.maxVelocityMetersPerSec);
   RequireNear(7.7, constraints.maxAccelerationMetersPerSec2);
@@ -205,7 +205,7 @@ TEST_CASE("A path finds nested constraint keys with no constraints block",
           "[jsonutils]") {
   GlobalConstraintsGuard guard;
 
-  Path path = bline::JsonUtils::LoadPathFromJsonString(
+  Path path = bline::path::JsonPathCodec::LoadPathFromJsonString(
       R"({
         "path_elements": [
           { "type": "translation", "x_meters": 0.0, "y_meters": 0.0 },
@@ -262,7 +262,7 @@ TEST_CASE("Missing global constraint keys fall back individually",
     })");
 
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(dir.Get());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get());
 
   RequireNear(6.0, constraints.maxVelocityMetersPerSec);
   // The other six come from the library fallback, one key at a time.
@@ -282,7 +282,7 @@ TEST_CASE("Missing global constraint keys fall back individually",
 TEST_CASE("The behavior-parity config loads the values the Java suite asserts",
           "[jsonutils][parity]") {
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(FixtureAutosDir());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(FixtureAutosDir());
 
   // The same seven numbers BehavioralCompatibilityTest pins on the Java side.
   RequireNear(4.80, constraints.maxVelocityMetersPerSec);
@@ -299,7 +299,7 @@ TEST_CASE("The behavior-parity path loads the geometry the Java suite asserts",
   GlobalConstraintsGuard guard;
 
   Path path =
-      bline::JsonUtils::LoadPath(FixtureAutosDir(), "behavior-parity.json");
+      bline::path::JsonPathCodec::LoadPath(FixtureAutosDir(), "behavior-parity.json");
 
   REQUIRE(path.IsValid());
 
@@ -321,8 +321,8 @@ TEST_CASE("The behavior-parity path loads every element type",
   GlobalConstraintsGuard guard;
 
   Path path =
-      bline::JsonUtils::LoadPath(FixtureAutosDir(), "behavior-parity.json");
-  const std::vector<bline::PathElement>& elements = path.GetPathElements();
+      bline::path::JsonPathCodec::LoadPath(FixtureAutosDir(), "behavior-parity.json");
+  const std::vector<bline::path::PathElement>& elements = path.GetPathElements();
   REQUIRE(elements.size() == 5);
 
   const auto& first = std::get<Waypoint>(elements[0]);
@@ -356,7 +356,7 @@ TEST_CASE("The behavior-parity path resolves the constraints the Java suite "
   GlobalConstraintsGuard guard;
 
   Path path =
-      bline::JsonUtils::LoadPath(FixtureAutosDir(), "behavior-parity.json");
+      bline::path::JsonPathCodec::LoadPath(FixtureAutosDir(), "behavior-parity.json");
   PathConstraints constraints = path.GetPathConstraints();
 
   REQUIRE(constraints.GetMaxVelocityMetersPerSec()->size() == 2);
@@ -371,13 +371,13 @@ TEST_CASE("The behavior-parity path resolves the constraints the Java suite "
   RequireNear(35.0, constraints.GetMinVelocityDegPerSec()->at(0).value);
 
   // And the resolved per-element values BehavioralCompatibilityTest checks.
-  std::vector<bline::ConstrainedPathElement> resolved =
+  std::vector<bline::path::ConstrainedPathElement> resolved =
       path.GetPathElementsWithConstraintsNoWaypoints();
-  std::vector<bline::TranslationTargetConstraint> translationConstraints;
-  for (const bline::ConstrainedPathElement& element : resolved) {
+  std::vector<bline::path::TranslationTargetConstraint> translationConstraints;
+  for (const bline::path::ConstrainedPathElement& element : resolved) {
     if (std::holds_alternative<TranslationTarget>(element.first)) {
       translationConstraints.push_back(
-          std::get<bline::TranslationTargetConstraint>(*element.second));
+          std::get<bline::path::TranslationTargetConstraint>(*element.second));
     }
   }
   REQUIRE(translationConstraints.size() >= 2);
@@ -394,7 +394,7 @@ TEST_CASE("Path's file-name constructor appends the extension", "[jsonutils]") {
   // reach the same document.
   Path fromPath{FixtureAutosDir(), "behavior-parity"};
   Path fromUtils =
-      bline::JsonUtils::LoadPath(FixtureAutosDir(), "behavior-parity.json");
+      bline::path::JsonPathCodec::LoadPath(FixtureAutosDir(), "behavior-parity.json");
 
   REQUIRE(fromPath.IsValid());
   REQUIRE(fromPath.GetTranslations().size() ==
@@ -409,7 +409,7 @@ TEST_CASE("A document's own default_global_constraints win over the argument",
           "[jsonutils]") {
   GlobalConstraintsGuard guard;
 
-  Path path = bline::JsonUtils::LoadPathFromJsonString(
+  Path path = bline::path::JsonPathCodec::LoadPathFromJsonString(
       R"({
         "path_elements": [
           { "type": "translation", "x_meters": 0.0, "y_meters": 0.0 },
@@ -444,7 +444,7 @@ TEST_CASE("Numeric strings are coerced", "[jsonutils]") {
     })");
 
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(dir.Get());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get());
 
   RequireNear(3.75, constraints.maxVelocityMetersPerSec);
   RequireNear(4.25, constraints.maxAccelerationMetersPerSec2);
@@ -460,9 +460,9 @@ TEST_CASE("A non-numeric string falls back and says so", "[jsonutils]") {
     })");
 
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(dir.Get());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get());
 
-  RequireNear(bline::JsonUtils::FallbackGlobalConstraints().maxVelocityMetersPerSec,
+  RequireNear(bline::path::JsonPathCodec::FallbackGlobalConstraints().maxVelocityMetersPerSec,
               constraints.maxVelocityMetersPerSec);
   REQUIRE(alerts.Contains("must be numeric"));
 }
@@ -479,16 +479,16 @@ TEST_CASE("Trailing garbage in a numeric string is rejected", "[jsonutils]") {
     })");
 
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(dir.Get());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get());
 
-  RequireNear(bline::JsonUtils::FallbackGlobalConstraints().maxVelocityMetersPerSec,
+  RequireNear(bline::path::JsonPathCodec::FallbackGlobalConstraints().maxVelocityMetersPerSec,
               constraints.maxVelocityMetersPerSec);
 }
 
 TEST_CASE("Element defaults match the Java line", "[jsonutils]") {
   GlobalConstraintsGuard guard;
 
-  Path path = bline::JsonUtils::LoadPathFromJsonString(
+  Path path = bline::path::JsonPathCodec::LoadPathFromJsonString(
       R"({
         "path_elements": [
           { "type": "translation", "x_meters": 0.0, "y_meters": 0.0 },
@@ -499,7 +499,7 @@ TEST_CASE("Element defaults match the Java line", "[jsonutils]") {
       })",
       DefaultGlobalConstraints{4.0, 6.0, 720.0, 1440.0, 0.05, 2.0, 0.2});
 
-  const std::vector<bline::PathElement>& elements = path.GetPathElements();
+  const std::vector<bline::path::PathElement>& elements = path.GetPathElements();
   REQUIRE(elements.size() == 4);
 
   // An absent t_ratio is 0.5, not 0.
@@ -516,7 +516,7 @@ TEST_CASE("Element defaults match the Java line", "[jsonutils]") {
 TEST_CASE("Malformed elements are skipped, not fatal", "[jsonutils]") {
   GlobalConstraintsGuard guard;
 
-  Path path = bline::JsonUtils::LoadPathFromJsonString(
+  Path path = bline::path::JsonPathCodec::LoadPathFromJsonString(
       R"({
         "path_elements": [
           { "type": "translation", "x_meters": 0.0, "y_meters": 0.0 },
@@ -541,7 +541,7 @@ TEST_CASE("A document with no path_elements yields an empty, invalid path",
   GlobalConstraintsGuard guard;
   AlertCapture alerts;
 
-  Path path = bline::JsonUtils::LoadPathFromJsonString(
+  Path path = bline::path::JsonPathCodec::LoadPathFromJsonString(
       R"({ "constraints": {} })",
       DefaultGlobalConstraints{4.0, 6.0, 720.0, 1440.0, 0.05, 2.0, 0.2});
 
@@ -552,7 +552,7 @@ TEST_CASE("A document with no path_elements yields an empty, invalid path",
 TEST_CASE("Unparseable JSON throws rather than yielding a silent empty path",
           "[jsonutils]") {
   REQUIRE_THROWS_AS(
-      bline::JsonUtils::LoadPathFromJsonString(
+      bline::path::JsonPathCodec::LoadPathFromJsonString(
           "{ not json",
           DefaultGlobalConstraints{4.0, 6.0, 720.0, 1440.0, 0.05, 2.0, 0.2}),
       std::runtime_error);
@@ -560,9 +560,9 @@ TEST_CASE("Unparseable JSON throws rather than yielding a silent empty path",
 
 TEST_CASE("A missing file throws", "[jsonutils]") {
   TempDir dir;
-  REQUIRE_THROWS_AS(bline::JsonUtils::LoadGlobalConstraints(dir.Get()),
+  REQUIRE_THROWS_AS(bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get()),
                     std::runtime_error);
-  REQUIRE_THROWS_AS(bline::JsonUtils::LoadPath(dir.Get(), "nope.json"),
+  REQUIRE_THROWS_AS(bline::path::JsonPathCodec::LoadPath(dir.Get(), "nope.json"),
                     std::runtime_error);
 }
 
@@ -570,7 +570,7 @@ TEST_CASE("A ranged constraint entry missing a field is skipped",
           "[jsonutils]") {
   GlobalConstraintsGuard guard;
 
-  Path path = bline::JsonUtils::LoadPathFromJsonString(
+  Path path = bline::path::JsonPathCodec::LoadPathFromJsonString(
       R"({
         "path_elements": [
           { "type": "translation", "x_meters": 0.0, "y_meters": 0.0 },
@@ -594,7 +594,7 @@ TEST_CASE("An empty ranged-constraint array leaves the constraint unset",
           "[jsonutils]") {
   GlobalConstraintsGuard guard;
 
-  Path path = bline::JsonUtils::LoadPathFromJsonString(
+  Path path = bline::path::JsonPathCodec::LoadPathFromJsonString(
       R"({
         "path_elements": [
           { "type": "translation", "x_meters": 0.0, "y_meters": 0.0 },
@@ -623,7 +623,7 @@ TEST_CASE("A JSON null is treated as absent", "[jsonutils]") {
   // The null does not satisfy the lookup, so the recursive stage finds the real
   // value further down instead of stopping at the null.
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(dir.Get());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get());
   RequireNear(2.75, constraints.maxVelocityMetersPerSec);
 }
 
@@ -651,7 +651,7 @@ TEST_CASE("An ambiguous document resolves in sorted key order", "[jsonutils]") {
     })");
 
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(dir.Get());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get());
 
   RequireNear(2.0, constraints.maxVelocityMetersPerSec);
 }
@@ -670,7 +670,7 @@ TEST_CASE("The best-scoring object wins regardless of position", "[jsonutils]") 
     })");
 
   DefaultGlobalConstraints constraints =
-      bline::JsonUtils::LoadGlobalConstraints(dir.Get());
+      bline::path::JsonPathCodec::LoadGlobalConstraints(dir.Get());
 
   RequireNear(8.0, constraints.maxVelocityMetersPerSec);
   RequireNear(8.5, constraints.maxAccelerationMetersPerSec2);

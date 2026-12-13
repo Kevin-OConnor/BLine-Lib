@@ -1,12 +1,12 @@
 // Copyright (c) BLine-Lib contributors.
 // Licensed under the BSD 3-Clause License. See LICENSE for details.
 
-#include "bline/FlippingUtil.hpp"
+#include "bline/field/FlippingUtil.hpp"
 
 #include <atomic>
 #include <numbers>
 
-namespace bline::FlippingUtil {
+namespace bline::field::FlippingUtil {
 
 namespace {
 
@@ -141,4 +141,4 @@ std::vector<double> FlipFeedforwardYs(std::span<const double> feedforwardYs) {
   return flippedFeedforwardYs;
 }
 
-}  // namespace bline::FlippingUtil
+}  // namespace bline::field::FlippingUtil

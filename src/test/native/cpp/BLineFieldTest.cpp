@@ -11,15 +11,15 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "BLineTestSupport.hpp"
-#include "bline/BLineField.hpp"
-#include "bline/Path.hpp"
+#include "bline/field/BLineField.hpp"
+#include "bline/path/Path.hpp"
 
 using namespace wpi::units::literals;  // NOLINT(build/namespaces)
 
-using bline::DefaultGlobalConstraints;
-using bline::Path;
-using bline::PathElement;
-using bline::TranslationTarget;
+using bline::path::DefaultGlobalConstraints;
+using bline::path::Path;
+using bline::path::PathElement;
+using bline::path::TranslationTarget;
 using bline::testsupport::GlobalConstraintsGuard;
 using bline::testsupport::kTestGlobals;
 using wpi::math::Pose2d;
@@ -38,8 +38,8 @@ Path MakePath(std::vector<PathElement> elements) {
 /** Clears the generated-name registry around a test. @see D5 in the plan. */
 class AutoNameGuard {
  public:
-  AutoNameGuard() { bline::BLineField::ClearAutoNames(); }
-  ~AutoNameGuard() { bline::BLineField::ClearAutoNames(); }
+  AutoNameGuard() { bline::field::BLineField::ClearAutoNames(); }
+  ~AutoNameGuard() { bline::field::BLineField::ClearAutoNames(); }
 
   AutoNameGuard(const AutoNameGuard&) = delete;
   AutoNameGuard& operator=(const AutoNameGuard&) = delete;
@@ -66,7 +66,7 @@ TEST_CASE("Display poses point toward the next vertex", "[blinefield]") {
   Path path = MakePath({TranslationTarget{0.0, 0.0}, TranslationTarget{1.0, 0.0},
                         TranslationTarget{1.0, 1.0}});
 
-  std::string objectName = bline::BLineField::DrawPath(&field, "MyPath", path);
+  std::string objectName = bline::field::BLineField::DrawPath(&field, "MyPath", path);
   std::vector<Pose2d> poses = field.GetObject(objectName)->GetPoses();
 
   REQUIRE(objectName == "MyPathTrajectory");
@@ -89,7 +89,7 @@ TEST_CASE("Coincident points are skipped when choosing a direction",
   Path path = MakePath({TranslationTarget{0.0, 0.0}, TranslationTarget{0.0, 0.0},
                         TranslationTarget{0.0, 2.0}});
 
-  std::string objectName = bline::BLineField::DrawPath(&field, "MyPath", path);
+  std::string objectName = bline::field::BLineField::DrawPath(&field, "MyPath", path);
   std::vector<Pose2d> poses = field.GetObject(objectName)->GetPoses();
 
   REQUIRE(poses.size() == 3);
@@ -109,8 +109,8 @@ TEST_CASE("Generated names are unique per field", "[blinefield]") {
   Path secondPath =
       MakePath({TranslationTarget{2.0, 0.0}, TranslationTarget{3.0, 0.0}});
 
-  std::string firstName = bline::BLineField::DrawPath(&field, firstPath);
-  std::string secondName = bline::BLineField::DrawPath(&field, secondPath);
+  std::string firstName = bline::field::BLineField::DrawPath(&field, firstPath);
+  std::string secondName = bline::field::BLineField::DrawPath(&field, secondPath);
 
   REQUIRE(firstName != secondName);
   REQUIRE(firstName == "BLinePath0Trajectory");
@@ -127,11 +127,11 @@ TEST_CASE("A generated name is reused for the same path instance",
 
   Path path = MakePath({TranslationTarget{0.0, 0.0}, TranslationTarget{1.0, 0.0}});
 
-  std::string firstName = bline::BLineField::DrawPath(&field, path);
+  std::string firstName = bline::field::BLineField::DrawPath(&field, path);
   // Mutating the path must not cost it its display slot. This is the case that
   // rules out keying the registry on path geometry rather than identity.
   path.SetElement(1, TranslationTarget{2.0, 0.0});
-  std::string secondName = bline::BLineField::DrawPath(&field, path);
+  std::string secondName = bline::field::BLineField::DrawPath(&field, path);
 
   REQUIRE(firstName == secondName);
   std::vector<Translation2d> drawn = TranslationsOf(field, firstName);
@@ -148,10 +148,10 @@ TEST_CASE("Generated names count from zero per field", "[blinefield]") {
 
   Path path = MakePath({TranslationTarget{0.0, 0.0}, TranslationTarget{1.0, 0.0}});
 
-  REQUIRE(bline::BLineField::DrawPath(&firstField, path) ==
+  REQUIRE(bline::field::BLineField::DrawPath(&firstField, path) ==
           "BLinePath0Trajectory");
   // A different field gets its own counter, not a continuation of the first.
-  REQUIRE(bline::BLineField::DrawPath(&secondField, path) ==
+  REQUIRE(bline::field::BLineField::DrawPath(&secondField, path) ==
           "BLinePath0Trajectory");
 }
 
@@ -162,12 +162,12 @@ TEST_CASE("The Trajectory suffix is appended exactly once", "[blinefield]") {
 
   Path path = MakePath({TranslationTarget{0.0, 0.0}});
 
-  REQUIRE(bline::BLineField::DrawPath(&field, "Shared", path) ==
+  REQUIRE(bline::field::BLineField::DrawPath(&field, "Shared", path) ==
           "SharedTrajectory");
-  REQUIRE(bline::BLineField::DrawPath(&field, "SharedTrajectory", path) ==
+  REQUIRE(bline::field::BLineField::DrawPath(&field, "SharedTrajectory", path) ==
           "SharedTrajectory");
   // The match is case-insensitive, but the caller's spelling is kept.
-  REQUIRE(bline::BLineField::DrawPath(&field, "sharedtrajectory", path) ==
+  REQUIRE(bline::field::BLineField::DrawPath(&field, "sharedtrajectory", path) ==
           "sharedtrajectory");
 }
 
@@ -178,7 +178,7 @@ TEST_CASE("Explicit names are trimmed", "[blinefield]") {
 
   Path path = MakePath({TranslationTarget{0.0, 0.0}});
 
-  REQUIRE(bline::BLineField::DrawPath(&field, "  Padded  ", path) ==
+  REQUIRE(bline::field::BLineField::DrawPath(&field, "  Padded  ", path) ==
           "PaddedTrajectory");
 }
 
@@ -192,9 +192,9 @@ TEST_CASE("Reusing an explicit name updates the same slot", "[blinefield]") {
   Path secondPath =
       MakePath({TranslationTarget{2.0, 0.0}, TranslationTarget{3.0, 0.0}});
 
-  std::string firstName = bline::BLineField::DrawPath(&field, "Shared", firstPath);
+  std::string firstName = bline::field::BLineField::DrawPath(&field, "Shared", firstPath);
   std::string secondName =
-      bline::BLineField::DrawPath(&field, "Shared", secondPath);
+      bline::field::BLineField::DrawPath(&field, "Shared", secondPath);
 
   REQUIRE(firstName == secondName);
   REQUIRE(TranslationsOf(field, firstName) == secondPath.GetTranslations());
@@ -210,13 +210,13 @@ TEST_CASE("Invalid inputs are rejected", "[blinefield]") {
   // Java rejects a null field, name or path with NullPointerException, and a
   // blank name with IllegalArgumentException. Here the path is a reference and
   // cannot be null, so only the field and the name have a null or blank case.
-  REQUIRE_THROWS_AS(bline::BLineField::DrawPath(nullptr, path),
+  REQUIRE_THROWS_AS(bline::field::BLineField::DrawPath(nullptr, path),
                     std::invalid_argument);
-  REQUIRE_THROWS_AS(bline::BLineField::DrawPath(nullptr, "Path", path),
+  REQUIRE_THROWS_AS(bline::field::BLineField::DrawPath(nullptr, "Path", path),
                     std::invalid_argument);
-  REQUIRE_THROWS_AS(bline::BLineField::DrawPath(&field, " ", path),
+  REQUIRE_THROWS_AS(bline::field::BLineField::DrawPath(&field, " ", path),
                     std::invalid_argument);
-  REQUIRE_THROWS_AS(bline::BLineField::DrawPath(&field, "", path),
+  REQUIRE_THROWS_AS(bline::field::BLineField::DrawPath(&field, "", path),
                     std::invalid_argument);
 }
 
@@ -229,7 +229,7 @@ TEST_CASE("Generated names always end with Trajectory", "[blinefield]") {
     Path path =
         MakePath({TranslationTarget{static_cast<double>(i), 0.0},
                   TranslationTarget{static_cast<double>(i) + 1.0, 0.0}});
-    std::string name = bline::BLineField::DrawPath(&field, path);
+    std::string name = bline::field::BLineField::DrawPath(&field, path);
     REQUIRE(name.ends_with("Trajectory"));
   }
 }
@@ -245,13 +245,13 @@ TEST_CASE("An empty path draws nothing rather than failing", "[blinefield]") {
   Path invalid = MakePath({});
   REQUIRE_FALSE(invalid.IsValid());
 
-  std::string name = bline::BLineField::DrawPath(&field, "Empty", invalid);
+  std::string name = bline::field::BLineField::DrawPath(&field, "Empty", invalid);
   REQUIRE(name == "EmptyTrajectory");
   REQUIRE(field.GetObject(name)->GetPoses().empty());
 }
 
 TEST_CASE("ToPoses handles a single point", "[blinefield]") {
-  std::vector<Pose2d> poses = bline::BLineField::ToPoses(
+  std::vector<Pose2d> poses = bline::field::BLineField::ToPoses(
       {Translation2d{1.0_m, 2.0_m}});
 
   REQUIRE(poses.size() == 1);
@@ -266,11 +266,11 @@ TEST_CASE("ClearAutoNames restarts the counter", "[blinefield]") {
   wpi::Field2d field;
 
   Path first = MakePath({TranslationTarget{0.0, 0.0}, TranslationTarget{1.0, 0.0}});
-  REQUIRE(bline::BLineField::DrawPath(&field, first) == "BLinePath0Trajectory");
+  REQUIRE(bline::field::BLineField::DrawPath(&field, first) == "BLinePath0Trajectory");
 
-  bline::BLineField::ClearAutoNames();
+  bline::field::BLineField::ClearAutoNames();
 
   Path second =
       MakePath({TranslationTarget{2.0, 0.0}, TranslationTarget{3.0, 0.0}});
-  REQUIRE(bline::BLineField::DrawPath(&field, second) == "BLinePath0Trajectory");
+  REQUIRE(bline::field::BLineField::DrawPath(&field, second) == "BLinePath0Trajectory");
 }

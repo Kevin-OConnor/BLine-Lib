@@ -17,6 +17,9 @@
 #include <wpi/math/geometry/Rotation2d.hpp>
 #include <wpi/math/geometry/Translation2d.hpp>
 
+#include "bline/path/DriveDirection.hpp"
+#include "bline/path/HandoffMode.hpp"
+
 /**
  * The C++ line of `frc.robot.lib.BLine.Path`.
  *
@@ -44,7 +47,12 @@
  * take file names are thin wrappers over it. `FollowPath`, which consumes
  * everything here, arrives in phase 5 (see CPP_PORT_PLAN.md).
  */
-namespace bline {
+namespace bline::path {
+
+// Defined in bline/path/ProjectDefaults.hpp, which includes this header for
+// DefaultGlobalConstraints. Callers of the ProjectDefaults accessors below
+// include that header; everyone else does not pay for it.
+struct ProjectDefaults;
 
 // ---------------------------------------------------------------------------
 // Constraints attached to resolved elements
@@ -115,28 +123,43 @@ using PathElementConstraint =
  *
  * Translation targets form the backbone of a path. The optional handoff radius
  * decides when the follower switches to the next target; when it is empty the
- * global default is used.
+ * project default is used. The optional handoff mode decides *how* that switch
+ * is tested, and falls back first to the path's mode and then to the project
+ * default, so one document can mix radius and progress handoffs.
  */
 struct TranslationTarget {
   /** The target position in field coordinates. */
   wpi::math::Translation2d translation;
   /** Radius at which to switch to the next target. Empty means the default. */
   std::optional<double> intermediateHandoffRadiusMeters;
+  /** How the switch is tested. Empty means the path's or project's mode. */
+  std::optional<HandoffMode> handoffMode;
 
   TranslationTarget() = default;
 
   /** Creates a target at a field position, optionally overriding the radius. */
   explicit TranslationTarget(
       const wpi::math::Translation2d& translation,
-      std::optional<double> intermediateHandoffRadiusMeters = std::nullopt)
+      std::optional<double> intermediateHandoffRadiusMeters = std::nullopt,
+      std::optional<HandoffMode> handoffMode = std::nullopt)
       : translation{translation},
-        intermediateHandoffRadiusMeters{intermediateHandoffRadiusMeters} {}
+        intermediateHandoffRadiusMeters{intermediateHandoffRadiusMeters},
+        handoffMode{handoffMode} {}
 
   /** Creates a target at (x, y) meters using the default handoff radius. */
   TranslationTarget(double x, double y);
 
   /** Creates a target at (x, y) meters with an explicit handoff radius. */
   TranslationTarget(double x, double y, double handoffRadius);
+
+  /** A copy of this target that hands off in `mode`. */
+  TranslationTarget WithHandoffMode(HandoffMode mode) const;
+
+  /** A copy of this target that defers its handoff mode to the path. */
+  TranslationTarget WithoutHandoffMode() const;
+
+  /** A copy of this target with an explicit handoff distance. */
+  TranslationTarget WithHandoffRadius(double distanceMeters) const;
 
   /** Memberwise equality. */
   bool operator==(const TranslationTarget&) const = default;
@@ -512,8 +535,72 @@ class Path {
    */
   explicit Path(std::string_view pathFileName);
 
-  /** Whether this path passed validation and can be followed. */
-  bool IsValid() const { return m_isValid; }
+  /**
+   * Whether the current elements and resolved motion constraints can be
+   * prepared for following.
+   *
+   * Recomputed on demand rather than latched at construction, which is a change
+   * from the previous line and matches upstream: following runs the same
+   * validation on a fresh snapshot at every execution, so a path edited after
+   * construction reports what the follower will actually find. Construction and
+   * editing never require a valid path.
+   */
+  bool IsValid() const;
+
+  /**
+   * Why the current elements cannot be prepared, or `std::nullopt` if they can.
+   *
+   * This is the element-shape half of validation only; the constraint half runs
+   * when a PreparedPath is created. Exposed because a path that silently
+   * returns no translations is hard to debug otherwise.
+   */
+  std::optional<std::string> ElementValidationError() const;
+
+  /**
+   * Whether the first element supplies a start position.
+   *
+   * A single destination supplies no authored start, and neither do leading
+   * rotation or event elements. Pose reset is skipped when this is false.
+   */
+  bool HasAuthoredStart() const;
+
+  /**
+   * The authored start pose, if the path has one.
+   *
+   * The rotation is present only when the first element is a waypoint.
+   */
+  std::optional<wpi::math::Pose2d> GetAuthoredStartPose() const;
+
+  /** The authored start pose, using `fallbackRotation` when none is authored. */
+  std::optional<wpi::math::Pose2d> GetAuthoredStartPose(
+      const wpi::math::Rotation2d& fallbackRotation) const;
+
+  // -------------------------------------------------------------------------
+  // Handoff mode and tank direction
+  // -------------------------------------------------------------------------
+
+  /** Sets this path's handoff mode, overriding the project default. */
+  Path& SetHandoffMode(HandoffMode mode);
+
+  /** Clears this path's handoff mode, deferring to the project default. */
+  Path& ClearHandoffMode();
+
+  /** This path's handoff mode, if it overrides the project default. */
+  const std::optional<HandoffMode>& GetHandoffMode() const {
+    return m_handoffMode;
+  }
+
+  /** Sets which end of a tank robot leads. Ignored by holonomic drivetrains. */
+  Path& SetTankDriveDirection(DriveDirection direction);
+
+  /** Which end of a tank robot leads along this path. */
+  DriveDirection GetTankDriveDirection() const { return m_tankDriveDirection; }
+
+  /** The process-wide fallback handoff mode. */
+  static HandoffMode GetDefaultHandoffMode();
+
+  /** Replaces the process-wide fallback handoff mode. */
+  static void SetDefaultHandoffMode(HandoffMode mode);
 
   /**
    * The current process-wide default global constraints.
@@ -538,6 +625,32 @@ class Path {
    */
   static std::optional<DefaultGlobalConstraints>
   GetDefaultGlobalConstraintsOrEmpty();
+
+  /**
+   * Replaces the process-wide project defaults: the numerical constraints and
+   * the fallback handoff mode together.
+   *
+   * Affects every path prepared afterwards. A follower that is already running
+   * keeps the snapshot it prepared, so installing defaults mid-routine cannot
+   * change a path that is being followed.
+   */
+  static void SetProjectDefaults(const ProjectDefaults& defaults);
+
+  /**
+   * The current process-wide project defaults.
+   *
+   * @throws std::runtime_error if no global constraints have been set yet.
+   */
+  static ProjectDefaults CurrentProjectDefaults();
+
+  /**
+   * Reads the project defaults from `<autosDir>/config.json` without installing
+   * them. Pass the result to SetProjectDefaults to make it take effect.
+   *
+   * @throws std::runtime_error if the file cannot be read or parsed.
+   */
+  static ProjectDefaults LoadProjectDefaults(
+      const std::filesystem::path& autosDir);
 
   /** A copy of this path's own constraints. */
   PathConstraints GetPathConstraints() const { return m_pathConstraints; }
@@ -615,6 +728,17 @@ class Path {
   std::vector<ConstrainedPathElement> GetPathElementsWithConstraints() const;
 
   /**
+   * The same list resolved against explicit defaults.
+   *
+   * Internal: PreparedPath uses this so one snapshot resolves everything
+   * against the defaults it captured, rather than re-reading the process-wide
+   * ones partway through. `reportWarnings` is false when a caller only wants to
+   * know whether preparation would succeed.
+   */
+  std::vector<ConstrainedPathElement> GetPathElementsWithConstraints(
+      const DefaultGlobalConstraints& globals, bool reportWarnings) const;
+
+  /**
    * The same list with waypoints split into their translation and rotation
    * halves, which is the form the follower consumes.
    *
@@ -625,29 +749,46 @@ class Path {
   std::vector<ConstrainedPathElement>
   GetPathElementsWithConstraintsNoWaypoints() const;
 
-  /**
-   * Flips this path to the opposite alliance side, keeping a blue-alliance
-   * origin.
-   *
-   * Always uses rotational symmetry, whatever FlippingUtil's symmetry type is
-   * set to, and restores it afterwards. Flipping twice does nothing; use
-   * UndoFlip to return. No effect on an invalid path.
-   */
-  void Flip();
+  /** The expanded list resolved against explicit defaults. Internal. */
+  std::vector<ConstrainedPathElement> GetPathElementsWithConstraintsNoWaypoints(
+      const DefaultGlobalConstraints& globals, bool reportWarnings) const;
 
   /**
-   * Mirrors this path across the field width centerline.
+   * Selects the desired alliance flip state. Repeating the same value has no
+   * effect.
    *
-   * Unlike Flip, this is not latched: mirroring twice returns the original.
-   * No effect on an invalid path.
+   * The transform is a half-turn around the field center; authored element
+   * order is preserved.
    */
-  void Mirror();
+  Path& SetFlipped(bool flipped);
 
-  /** Undoes a previous Flip. No effect if the path is not flipped. */
-  void UndoFlip();
+  /**
+   * Selects the desired reflection state across the field width. Repeating the
+   * same value has no effect.
+   *
+   * Mirroring is latched state now, where the previous line's Mirror() toggled.
+   * That is upstream's change and it is the safer contract: a follower that
+   * asks for the mirrored path every execution gets the mirrored path, rather
+   * than alternating.
+   */
+  Path& SetMirrored(bool mirrored);
 
-  /** Whether Flip has been applied and not undone. */
+  /** Whether alliance flipping is currently applied. */
   bool IsFlipped() const { return m_flipped; }
+
+  /** Whether field-width reflection is currently applied. */
+  bool IsMirrored() const { return m_mirrored; }
+
+  /** @deprecated Use SetFlipped(true) to state the desired result explicitly. */
+  [[deprecated("Use SetFlipped(true)")]] void Flip() { SetFlipped(true); }
+
+  /** @deprecated Use SetFlipped(false). */
+  [[deprecated("Use SetFlipped(false)")]] void UndoFlip() { SetFlipped(false); }
+
+  /** @deprecated This toggles reflection. Use SetMirrored for a desired state. */
+  [[deprecated("Use SetMirrored(bool)")]] void Mirror() {
+    SetMirrored(!m_mirrored);
+  }
 
   /**
    * The starting pose, using a rotation of zero when the path has no rotation
@@ -708,7 +849,6 @@ class Path {
   Path Copy() const;
 
  private:
-  void ValidatePathEndpoints();
 
   /** The max and min a single ordinal resolves to, after conflict handling. */
   struct ResolvedConstraintValue {
@@ -724,7 +864,7 @@ class Path {
       std::string_view label, int ordinal,
       const std::optional<std::vector<RangedConstraint>>& maxConstraints,
       const std::optional<std::vector<RangedConstraint>>& minConstraints,
-      double globalMaxValue);
+      double globalMaxValue, bool reportWarnings);
 
   static double ResolveMaxConstraintValue(
       const std::optional<std::vector<RangedConstraint>>& maxConstraints,
@@ -732,8 +872,10 @@ class Path {
 
   std::vector<PathElement> m_pathElements;
   PathConstraints m_pathConstraints;
+  std::optional<HandoffMode> m_handoffMode;
+  DriveDirection m_tankDriveDirection{DriveDirection::kForward};
   bool m_flipped{false};
-  bool m_isValid{true};
+  bool m_mirrored{false};
 };
 
-}  // namespace bline
+}  // namespace bline::path

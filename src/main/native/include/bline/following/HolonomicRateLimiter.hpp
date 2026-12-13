@@ -22,7 +22,7 @@
  *
  * Example usage:
  * ```
- * wpi::math::ChassisVelocities limited = bline::ChassisRateLimiter::Limit(
+ * wpi::math::ChassisVelocities limited = bline::following::HolonomicRateLimiter::Limit(
  *     desiredSpeeds,
  *     lastSpeeds,
  *     0.02,                    // 20ms loop time
@@ -34,7 +34,7 @@
  *
  * @see wpi::math::ChassisVelocities
  */
-namespace bline::ChassisRateLimiter {
+namespace bline::following::HolonomicRateLimiter {
 
 /**
  * Limits the chassis speeds to respect both velocity and acceleration
@@ -94,4 +94,4 @@ wpi::math::ChassisVelocities Limit(
     double maxTranslationalVelocityMetersPerSec,
     double maxAngularVelocityRadiansPerSec);
 
-}  // namespace bline::ChassisRateLimiter
+}  // namespace bline::following::HolonomicRateLimiter

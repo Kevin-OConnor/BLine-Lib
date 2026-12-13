@@ -17,7 +17,7 @@
  * Command composition helpers that proxy their children before delegating to
  * WPILib.
  *
- * The C++ line of `frc.robot.lib.BLine.BLineCommands`. Each of these mirrors a
+ * The C++ line of `bline.commands.BLineCommandsV2`. Each of these mirrors a
  * `wpi::cmd` factory, wrapping every child in `AsProxy()` first. That keeps the
  * returned composition from holding its children's requirements for its whole
  * lifetime, while still letting the scheduler claim each child's requirements
@@ -26,7 +26,7 @@
  * It matters when a path carries event triggers:
  *
  * ```
- * namespace bc = bline::BLineCommands;
+ * namespace bc = bline::commands::BLineCommandsV2;
  *
  * wpi::cmd::CommandPtr autoCommand = bc::Sequence(
  *     shooter.Shoot().WithTimeout(2_s),
@@ -35,8 +35,8 @@
  * ```
  *
  * **Call these qualified.** A namespace alias as above, or the full
- * `bline::BLineCommands::Sequence(...)`. What does *not* work is Java's
- * `import static` idiom spelled as `using namespace bline::BLineCommands;` and
+ * `bline::BLineCommandsV2::Sequence(...)`. What does *not* work is Java's
+ * `import static` idiom spelled as `using namespace bline::commands::BLineCommandsV2;` and
  * then a bare `Sequence(...)`: the arguments are `wpi::cmd::CommandPtr`, so
  * argument-dependent lookup also finds `wpi::cmd::Sequence`, and the call is
  * ambiguous with no better match. Qualifying suppresses ADL and resolves it.
@@ -63,7 +63,7 @@
  *     `std::function`, because the supplier has to be able to own move-only
  *     state.
  */
-namespace bline::BLineCommands {
+namespace bline::commands::BLineCommandsV2 {
 
 /**
  * Proxies every command in `commands`, in place.
@@ -142,7 +142,7 @@ wpi::cmd::CommandPtr Sequence(CommandPtrs&&... commands) {
   (vec.emplace_back(std::forward<CommandPtrs>(commands)), ...);
   // Qualified for the same reason callers must qualify: an unqualified call
   // with a std::vector<wpi::cmd::CommandPtr> argument reaches wpi::cmd by ADL.
-  return BLineCommands::Sequence(std::move(vec));
+  return BLineCommandsV2::Sequence(std::move(vec));
 }
 
 /** Runs proxied commands in series, restarting. @see wpi::cmd::RepeatingSequence */
@@ -157,7 +157,7 @@ wpi::cmd::CommandPtr RepeatingSequence(CommandPtrs&&... commands) {
   (vec.emplace_back(std::forward<CommandPtrs>(commands)), ...);
   // Qualified for the same reason callers must qualify: an unqualified call
   // with a std::vector<wpi::cmd::CommandPtr> argument reaches wpi::cmd by ADL.
-  return BLineCommands::RepeatingSequence(std::move(vec));
+  return BLineCommandsV2::RepeatingSequence(std::move(vec));
 }
 
 /** Runs proxied commands together until all finish. @see wpi::cmd::Parallel */
@@ -171,7 +171,7 @@ wpi::cmd::CommandPtr Parallel(CommandPtrs&&... commands) {
   (vec.emplace_back(std::forward<CommandPtrs>(commands)), ...);
   // Qualified for the same reason callers must qualify: an unqualified call
   // with a std::vector<wpi::cmd::CommandPtr> argument reaches wpi::cmd by ADL.
-  return BLineCommands::Parallel(std::move(vec));
+  return BLineCommandsV2::Parallel(std::move(vec));
 }
 
 /** Runs proxied commands until the first finishes. @see wpi::cmd::Race */
@@ -185,7 +185,7 @@ wpi::cmd::CommandPtr Race(CommandPtrs&&... commands) {
   (vec.emplace_back(std::forward<CommandPtrs>(commands)), ...);
   // Qualified for the same reason callers must qualify: an unqualified call
   // with a std::vector<wpi::cmd::CommandPtr> argument reaches wpi::cmd by ADL.
-  return BLineCommands::Race(std::move(vec));
+  return BLineCommandsV2::Race(std::move(vec));
 }
 
 /**
@@ -207,7 +207,7 @@ wpi::cmd::CommandPtr Deadline(wpi::cmd::CommandPtr&& deadline,
   std::vector<wpi::cmd::CommandPtr> vec;
   vec.reserve(sizeof...(commands));
   (vec.emplace_back(std::forward<CommandPtrs>(commands)), ...);
-  return BLineCommands::Deadline(std::move(deadline), std::move(vec));
+  return BLineCommandsV2::Deadline(std::move(deadline), std::move(vec));
 }
 
-}  // namespace bline::BLineCommands
+}  // namespace bline::commands::BLineCommandsV2

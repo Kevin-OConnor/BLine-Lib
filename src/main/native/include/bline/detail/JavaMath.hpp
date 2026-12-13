@@ -154,4 +154,18 @@ constexpr double Clamp(double value, double min, double max) {
   return Min(max, Max(value, min));
 }
 
+/**
+ * `Math.signum`: zero and NaN pass through, everything else becomes its sign.
+ *
+ * Not `std::copysign`, which turns zero into 1. The distinction matters: this
+ * is applied to a controller output that can legitimately be exactly zero, and
+ * the caller then falls back to a second direction hint.
+ */
+constexpr double Signum(double value) {
+  if (value == 0.0 || IsNaN(value)) {
+    return value;
+  }
+  return value > 0.0 ? 1.0 : -1.0;
+}
+
 }  // namespace bline::detail

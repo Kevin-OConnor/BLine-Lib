@@ -15,14 +15,14 @@
 #include <wpi/commands2/Commands.hpp>
 #include <wpi/commands2/Subsystem.hpp>
 
-#include "bline/BLineCommands.hpp"
+#include "bline/commands/BLineCommandsV2.hpp"
 
 // A namespace alias, not `using` declarations. Pulling these names into scope
 // unqualified makes every call ambiguous: the arguments are wpi::cmd::CommandPtr,
 // so argument-dependent lookup finds wpi::cmd::Sequence and friends too, and
 // neither overload is better. A qualified call suppresses ADL, which is what
 // makes this work -- and is why the header tells users to do the same.
-namespace bc = bline::BLineCommands;
+namespace bc = bline::commands::BLineCommandsV2;
 
 using wpi::cmd::CommandPtr;
 using wpi::cmd::CommandScheduler;

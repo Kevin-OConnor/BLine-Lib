@@ -1,7 +1,7 @@
 // Copyright (c) BLine-Lib contributors.
 // Licensed under the BSD 3-Clause License. See LICENSE for details.
 
-#include "bline/BLineField.hpp"
+#include "bline/field/BLineField.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -13,7 +13,9 @@
 #include <wpi/smartdashboard/FieldObject2d.hpp>
 #include <wpi/util/mutex.hpp>
 
-namespace bline::BLineField {
+namespace bline::field::BLineField {
+
+using Path = bline::path::Path;
 
 namespace {
 
@@ -162,4 +164,4 @@ void ClearAutoNames() {
   registry.nextIndex.clear();
 }
 
-}  // namespace bline::BLineField
+}  // namespace bline::field::BLineField

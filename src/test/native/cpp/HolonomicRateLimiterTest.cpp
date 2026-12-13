@@ -7,11 +7,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
-#include "bline/ChassisRateLimiter.hpp"
+#include "bline/following/HolonomicRateLimiter.hpp"
 
 using namespace wpi::units::literals;  // NOLINT(build/namespaces)
 
-using bline::ChassisRateLimiter::Limit;
+using bline::following::HolonomicRateLimiter::Limit;
 using wpi::math::ChassisVelocities;
 
 namespace {

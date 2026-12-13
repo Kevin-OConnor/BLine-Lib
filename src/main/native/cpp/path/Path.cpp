@@ -1,9 +1,13 @@
 // Copyright (c) BLine-Lib contributors.
 // Licensed under the BSD 3-Clause License. See LICENSE for details.
 
-#include "bline/Path.hpp"
+#include "bline/path/Path.hpp"
 
+#include <cmath>
+#include <format>
+#include <functional>
 #include <limits>
+#include <numbers>
 #include <mutex>
 #include <stdexcept>
 #include <type_traits>
@@ -11,10 +15,12 @@
 #include <wpi/util/mutex.hpp>
 
 #include "bline/Alerts.hpp"
-#include "bline/FlippingUtil.hpp"
-#include "bline/JsonUtils.hpp"
+#include "bline/field/FlippingUtil.hpp"
+#include "bline/path/JsonPathCodec.hpp"
+#include "bline/path/PreparedPath.hpp"
+#include "bline/path/ProjectDefaults.hpp"
 
-namespace bline {
+namespace bline::path {
 
 namespace {
 
@@ -31,6 +37,10 @@ namespace {
 struct GlobalConstraintsState {
   wpi::util::mutex mutex;
   std::optional<DefaultGlobalConstraints> value;
+  // Upstream pairs the numerical defaults with a fallback handoff mode in one
+  // DefaultState record. Keeping them under the same lock keeps a reader from
+  // seeing new constraints beside the previous mode.
+  HandoffMode handoffMode{HandoffMode::kRadius};
 };
 
 GlobalConstraintsState& Globals() {
@@ -46,6 +56,16 @@ void StoreGlobals(const DefaultGlobalConstraints& constraints) {
 std::optional<DefaultGlobalConstraints> LoadGlobals() {
   std::scoped_lock lock{Globals().mutex};
   return Globals().value;
+}
+
+HandoffMode LoadDefaultHandoffMode() {
+  std::scoped_lock lock{Globals().mutex};
+  return Globals().handoffMode;
+}
+
+void StoreDefaultHandoffMode(HandoffMode mode) {
+  std::scoped_lock lock{Globals().mutex};
+  Globals().handoffMode = mode;
 }
 
 DefaultGlobalConstraints RequireGlobals() {
@@ -76,6 +96,20 @@ TranslationTarget::TranslationTarget(double x, double y)
 TranslationTarget::TranslationTarget(double x, double y, double handoffRadius)
     : translation{wpi::units::meter_t{x}, wpi::units::meter_t{y}},
       intermediateHandoffRadiusMeters{handoffRadius} {}
+
+TranslationTarget TranslationTarget::WithHandoffMode(HandoffMode mode) const {
+  return TranslationTarget{translation, intermediateHandoffRadiusMeters, mode};
+}
+
+TranslationTarget TranslationTarget::WithoutHandoffMode() const {
+  return TranslationTarget{translation, intermediateHandoffRadiusMeters,
+                           std::nullopt};
+}
+
+TranslationTarget TranslationTarget::WithHandoffRadius(
+    double distanceMeters) const {
+  return TranslationTarget{translation, distanceMeters, handoffMode};
+}
 
 Waypoint::Waypoint(const wpi::math::Translation2d& translation,
                    double handoffRadius,
@@ -219,15 +253,13 @@ Path::Path(std::vector<PathElement> pathElements,
     // let a failure propagate rather than resolving every constraint against
     // silent zeros.
     defaultGlobalConstraints =
-        JsonUtils::LoadGlobalConstraints(JsonUtils::ProjectRoot());
+        JsonPathCodec::LoadGlobalConstraints(JsonPathCodec::ProjectRoot());
   }
 
   // Java assigns the parameter to its private static field, so every
   // construction rewrites the process-wide defaults. Preserved deliberately; see
   // the class documentation.
   StoreGlobals(*defaultGlobalConstraints);
-
-  ValidatePathEndpoints();
 }
 
 Path::Path(std::vector<PathElement> pathElements)
@@ -240,7 +272,7 @@ Path::Path(PathConstraints constraints, std::vector<PathElement> pathElements)
     : Path{std::move(pathElements), std::move(constraints), LoadGlobals()} {}
 
 Path::Path(const std::filesystem::path& autosDir, std::string_view pathFileName)
-    : Path{JsonUtils::LoadPath(autosDir, std::string{pathFileName} + ".json")} {
+    : Path{JsonPathCodec::LoadPath(autosDir, std::string{pathFileName} + ".json")} {
   // Java copies the loaded path's elements and constraints into a fresh object
   // and re-runs validation. Copying the loaded path outright is equivalent --
   // it was just built by the same constructor, so its flipped flag is false and
@@ -249,48 +281,150 @@ Path::Path(const std::filesystem::path& autosDir, std::string_view pathFileName)
 }
 
 Path::Path(std::string_view pathFileName)
-    : Path{JsonUtils::ProjectRoot(), pathFileName} {}
+    : Path{JsonPathCodec::ProjectRoot(), pathFileName} {}
 
-void Path::ValidatePathEndpoints() {
+bool Path::IsValid() const {
+  // Recomputed rather than latched. Upstream made this match what following
+  // actually does: a fresh snapshot is prepared and validated at every
+  // execution, so a path edited after construction has to report what the
+  // follower will find, not what was true when it was built.
+  return !PreparedPath::ValidationError(*this).has_value();
+}
+
+std::optional<std::string> Path::ElementValidationError() const {
   if (m_pathElements.empty()) {
-    m_isValid = false;
-    // HIGH, not MEDIUM: a path that failed validation is not followed at all,
-    // so the routine that depends on it silently does nothing.
-    detail::RaiseAlert("path-empty", wpi::util::Alert::Level::HIGH,
-                       "Path validation failed: Path cannot be empty");
-    return;
+    return "Path has no destination";
   }
 
-  if (m_pathElements.size() == 1) {
-    // Only a lone rotation target is rejected. A lone event trigger passes, as
-    // it does in the Java line.
-    if (std::holds_alternative<RotationTarget>(m_pathElements[0])) {
-      m_isValid = false;
-      detail::RaiseAlert(
-          "path-single-rotation-target", wpi::util::Alert::Level::HIGH,
-          "Path validation failed: Path cannot consist of a single rotation "
-          "target");
-    }
-    return;
-  }
-
-  const PathElement& first = m_pathElements.front();
   const PathElement& last = m_pathElements.back();
-
-  auto isEndpoint = [](const PathElement& element) {
-    return std::holds_alternative<Waypoint>(element) ||
-           std::holds_alternative<TranslationTarget>(element);
-  };
-
-  if (!isEndpoint(first) || !isEndpoint(last)) {
-    m_isValid = false;
-    detail::RaiseAlert(
-        "path-endpoints", wpi::util::Alert::Level::HIGH,
-        "Path validation failed: First and last path elements must both be "
-        "either Waypoints or TranslationTargets. First element is: {}, Last "
-        "element is: {}",
-        PathElementTypeName(first), PathElementTypeName(last));
+  if (!std::holds_alternative<Waypoint>(last) &&
+      !std::holds_alternative<TranslationTarget>(last)) {
+    return "The last element must be a waypoint or translation target";
   }
+
+  for (std::size_t i = 0; i < m_pathElements.size(); ++i) {
+    const PathElement& element = m_pathElements[i];
+
+    const TranslationTarget* translation = nullptr;
+    const RotationTarget* rotation = nullptr;
+    if (const auto* waypoint = std::get_if<Waypoint>(&element)) {
+      translation = &waypoint->translationTarget;
+      rotation = &waypoint->rotationTarget;
+    } else if (const auto* target = std::get_if<TranslationTarget>(&element)) {
+      translation = target;
+    } else if (const auto* target = std::get_if<RotationTarget>(&element)) {
+      rotation = target;
+    }
+
+    if (translation != nullptr) {
+      const double x = translation->translation.X().value();
+      const double y = translation->translation.Y().value();
+      const std::optional<double>& radius =
+          translation->intermediateHandoffRadiusMeters;
+      if (!std::isfinite(x) || !std::isfinite(y) ||
+          (radius && (!std::isfinite(*radius) || *radius < 0))) {
+        return std::format(
+            "Element {} has an invalid translation or handoff distance", i);
+      }
+    }
+
+    if (rotation != nullptr) {
+      const double radians = rotation->rotation.Radians().value();
+      if (!std::isfinite(radians) || !std::isfinite(rotation->tRatio) ||
+          rotation->tRatio < 0 || rotation->tRatio > 1) {
+        return std::format("Element {} has an invalid rotation or progress", i);
+      }
+    }
+
+    if (const auto* event = std::get_if<EventTrigger>(&element)) {
+      if (!std::isfinite(event->tRatio) || event->tRatio < 0 ||
+          event->tRatio > 1) {
+        return std::format("Element {} has an invalid event key or progress", i);
+      }
+    }
+  }
+
+  return std::nullopt;
+}
+
+bool Path::HasAuthoredStart() const {
+  // A single destination supplies no authored start. Neither do leading
+  // rotation or event elements.
+  return m_pathElements.size() > 1 &&
+         (std::holds_alternative<Waypoint>(m_pathElements.front()) ||
+          std::holds_alternative<TranslationTarget>(m_pathElements.front()));
+}
+
+std::optional<wpi::math::Pose2d> Path::GetAuthoredStartPose() const {
+  if (!HasAuthoredStart()) {
+    return std::nullopt;
+  }
+  const PathElement& first = m_pathElements.front();
+  if (const auto* waypoint = std::get_if<Waypoint>(&first)) {
+    return wpi::math::Pose2d{waypoint->translationTarget.translation,
+                             waypoint->rotationTarget.rotation};
+  }
+  // A bare translation target authors a position but no heading.
+  return std::nullopt;
+}
+
+std::optional<wpi::math::Pose2d> Path::GetAuthoredStartPose(
+    const wpi::math::Rotation2d& fallbackRotation) const {
+  if (!HasAuthoredStart()) {
+    return std::nullopt;
+  }
+  const PathElement& first = m_pathElements.front();
+  if (const auto* waypoint = std::get_if<Waypoint>(&first)) {
+    return wpi::math::Pose2d{waypoint->translationTarget.translation,
+                             waypoint->rotationTarget.rotation};
+  }
+  return wpi::math::Pose2d{
+      std::get<TranslationTarget>(first).translation, fallbackRotation};
+}
+
+// ---------------------------------------------------------------------------
+// Handoff mode and tank direction
+// ---------------------------------------------------------------------------
+
+Path& Path::SetHandoffMode(HandoffMode mode) {
+  m_handoffMode = mode;
+  return *this;
+}
+
+Path& Path::ClearHandoffMode() {
+  m_handoffMode.reset();
+  return *this;
+}
+
+Path& Path::SetTankDriveDirection(DriveDirection direction) {
+  m_tankDriveDirection = direction;
+  return *this;
+}
+
+HandoffMode Path::GetDefaultHandoffMode() {
+  return LoadDefaultHandoffMode();
+}
+
+void Path::SetDefaultHandoffMode(HandoffMode mode) {
+  StoreDefaultHandoffMode(mode);
+}
+
+// ---------------------------------------------------------------------------
+// Project defaults
+// ---------------------------------------------------------------------------
+
+void Path::SetProjectDefaults(const ProjectDefaults& defaults) {
+  StoreGlobals(defaults.constraints);
+  StoreDefaultHandoffMode(defaults.handoffMode);
+}
+
+ProjectDefaults Path::CurrentProjectDefaults() {
+  return ProjectDefaults{RequireGlobals(), LoadDefaultHandoffMode()};
+}
+
+ProjectDefaults Path::LoadProjectDefaults(
+    const std::filesystem::path& autosDir) {
+  return JsonPathCodec::LoadProjectDefaults(autosDir);
 }
 
 // ---------------------------------------------------------------------------
@@ -382,7 +516,10 @@ void Path::SetPathElements(std::vector<PathElement> pathElements) {
 
 std::vector<wpi::math::Translation2d> Path::GetTranslations() const {
   std::vector<wpi::math::Translation2d> translations;
-  if (!IsValid()) {
+  // Guarded on element shape rather than full validity: resolving
+  // constraints must not recurse through PreparedPath, which is what
+  // IsValid() now does.
+  if (ElementValidationError()) {
     return translations;
   }
 
@@ -420,7 +557,7 @@ Path::ResolvedConstraintValue Path::ResolveConstraintValue(
     std::string_view label, int ordinal,
     const std::optional<std::vector<RangedConstraint>>& maxConstraints,
     const std::optional<std::vector<RangedConstraint>>& minConstraints,
-    double globalMaxValue) {
+    double globalMaxValue, bool reportWarnings) {
   double maxValue =
       FindRangedConstraintValue(maxConstraints, ordinal).value_or(
           globalMaxValue);
@@ -429,12 +566,15 @@ Path::ResolvedConstraintValue Path::ResolveConstraintValue(
 
   if (minValue > maxValue) {
     // MEDIUM: the path still runs, just against the global limit rather than
-    // the one that was asked for.
-    detail::RaiseAlert(
+    // the one that was asked for. Suppressed when a caller is only asking
+    // whether the path *could* be prepared, so Path::IsValid() is silent.
+    if (reportWarnings) {
+      detail::RaiseAlert(
         "path-constraint-conflict", wpi::util::Alert::Level::MEDIUM,
         "Path constraint conflict for {} at ordinal {}: minimum {} exceeds "
         "maximum {}; using global default {} and disabling the minimum baseline",
         label, ordinal, minValue, maxValue, globalMaxValue);
+    }
     return {globalMaxValue, 0.0};
   }
 
@@ -450,12 +590,18 @@ double Path::ResolveMaxConstraintValue(
 
 std::vector<ConstrainedPathElement> Path::GetPathElementsWithConstraints()
     const {
+  return GetPathElementsWithConstraints(RequireGlobals(), true);
+}
+
+std::vector<ConstrainedPathElement> Path::GetPathElementsWithConstraints(
+    const DefaultGlobalConstraints& globals, bool reportWarnings) const {
   std::vector<ConstrainedPathElement> elementsWithConstraints;
-  if (!IsValid()) {
+  // Guarded on element shape rather than full validity: resolving
+  // constraints must not recurse through PreparedPath, which is what
+  // IsValid() now does.
+  if (ElementValidationError()) {
     return elementsWithConstraints;
   }
-
-  const DefaultGlobalConstraints globals = RequireGlobals();
 
   int translationOrdinal = 0;
   int rotationOrdinal = 0;
@@ -467,7 +613,7 @@ std::vector<ConstrainedPathElement> Path::GetPathElementsWithConstraints()
           "translation velocity", translationOrdinal,
           m_pathConstraints.GetMaxVelocityMetersPerSec(),
           m_pathConstraints.GetMinVelocityMetersPerSec(),
-          globals.maxVelocityMetersPerSec);
+          globals.maxVelocityMetersPerSec, reportWarnings);
       double translationAcceleration = ResolveMaxConstraintValue(
           m_pathConstraints.GetMaxAccelerationMetersPerSec2(),
           translationOrdinal, globals.maxAccelerationMetersPerSec2);
@@ -475,7 +621,7 @@ std::vector<ConstrainedPathElement> Path::GetPathElementsWithConstraints()
           "rotation velocity", rotationOrdinal,
           m_pathConstraints.GetMaxVelocityDegPerSec(),
           m_pathConstraints.GetMinVelocityDegPerSec(),
-          globals.maxVelocityDegPerSec);
+          globals.maxVelocityDegPerSec, reportWarnings);
       double rotationAcceleration = ResolveMaxConstraintValue(
           m_pathConstraints.GetMaxAccelerationDegPerSec2(), rotationOrdinal,
           globals.maxAccelerationDegPerSec2);
@@ -493,7 +639,7 @@ std::vector<ConstrainedPathElement> Path::GetPathElementsWithConstraints()
           "translation velocity", translationOrdinal,
           m_pathConstraints.GetMaxVelocityMetersPerSec(),
           m_pathConstraints.GetMinVelocityMetersPerSec(),
-          globals.maxVelocityMetersPerSec);
+          globals.maxVelocityMetersPerSec, reportWarnings);
       double translationAcceleration = ResolveMaxConstraintValue(
           m_pathConstraints.GetMaxAccelerationMetersPerSec2(),
           translationOrdinal, globals.maxAccelerationMetersPerSec2);
@@ -508,7 +654,7 @@ std::vector<ConstrainedPathElement> Path::GetPathElementsWithConstraints()
           "rotation velocity", rotationOrdinal,
           m_pathConstraints.GetMaxVelocityDegPerSec(),
           m_pathConstraints.GetMinVelocityDegPerSec(),
-          globals.maxVelocityDegPerSec);
+          globals.maxVelocityDegPerSec, reportWarnings);
       double rotationAcceleration = ResolveMaxConstraintValue(
           m_pathConstraints.GetMaxAccelerationDegPerSec2(), rotationOrdinal,
           globals.maxAccelerationDegPerSec2);
@@ -529,13 +675,22 @@ std::vector<ConstrainedPathElement> Path::GetPathElementsWithConstraints()
 
 std::vector<ConstrainedPathElement>
 Path::GetPathElementsWithConstraintsNoWaypoints() const {
+  return GetPathElementsWithConstraintsNoWaypoints(RequireGlobals(), true);
+}
+
+std::vector<ConstrainedPathElement>
+Path::GetPathElementsWithConstraintsNoWaypoints(
+    const DefaultGlobalConstraints& globals, bool reportWarnings) const {
   std::vector<ConstrainedPathElement> out;
-  if (!IsValid()) {
+  // Guarded on element shape rather than full validity: resolving
+  // constraints must not recurse through PreparedPath, which is what
+  // IsValid() now does.
+  if (ElementValidationError()) {
     return out;
   }
 
   std::vector<ConstrainedPathElement> elementsWithConstraints =
-      GetPathElementsWithConstraints();
+      GetPathElementsWithConstraints(globals, reportWarnings);
   for (std::size_t i = 0; i < elementsWithConstraints.size(); ++i) {
     const PathElement& element = elementsWithConstraints[i].first;
     const std::optional<PathElementConstraint>& constraint =
@@ -582,80 +737,66 @@ Path::GetPathElementsWithConstraintsNoWaypoints() const {
 // Flip, mirror
 // ---------------------------------------------------------------------------
 
-void Path::Flip() {
-  if (!IsValid()) {
-    return;
-  }
+namespace {
 
-  if (m_flipped) {
-    return;
-  }
-
-  // Flipping to the other alliance is always a 180 degree rotation about the
-  // field center, whatever symmetry the field itself has, so the symmetry type
-  // is forced and restored around the loop.
-  FlippingUtil::FieldSymmetry previousSymmetryType =
-      FlippingUtil::GetSymmetryType();
-  FlippingUtil::SetSymmetryType(FlippingUtil::FieldSymmetry::kRotational);
-
-  struct SymmetryRestore {
-    FlippingUtil::FieldSymmetry previous;
-    ~SymmetryRestore() { FlippingUtil::SetSymmetryType(previous); }
-  } restore{previousSymmetryType};
-
-  for (PathElement& element : m_pathElements) {
+/** Applies a position and heading transform to every element that carries one. */
+void TransformElements(
+    std::vector<PathElement>& elements,
+    const std::function<wpi::math::Translation2d(const wpi::math::Translation2d&)>&
+        position,
+    const std::function<wpi::math::Rotation2d(const wpi::math::Rotation2d&)>&
+        heading) {
+  for (PathElement& element : elements) {
     if (auto* target = std::get_if<TranslationTarget>(&element)) {
-      target->translation =
-          FlippingUtil::FlipFieldPosition(target->translation);
+      target->translation = position(target->translation);
     } else if (auto* rotation = std::get_if<RotationTarget>(&element)) {
-      rotation->rotation = FlippingUtil::FlipFieldRotation(rotation->rotation);
-    } else if (auto* waypoint = std::get_if<Waypoint>(&element)) {
-      waypoint->translationTarget.translation = FlippingUtil::FlipFieldPosition(
-          waypoint->translationTarget.translation);
-      waypoint->rotationTarget.rotation =
-          FlippingUtil::FlipFieldRotation(waypoint->rotationTarget.rotation);
-    }
-    // An EventTrigger has nothing to flip. Java rebuilds it from its own fields,
-    // which is the same as leaving it alone.
-  }
-  m_flipped = true;
-}
-
-void Path::Mirror() {
-  if (!IsValid()) {
-    return;
-  }
-
-  for (PathElement& element : m_pathElements) {
-    if (auto* target = std::get_if<TranslationTarget>(&element)) {
-      target->translation =
-          FlippingUtil::MirrorFieldPosition(target->translation);
-    } else if (auto* rotation = std::get_if<RotationTarget>(&element)) {
-      rotation->rotation = FlippingUtil::MirrorFieldRotation(rotation->rotation);
+      rotation->rotation = heading(rotation->rotation);
     } else if (auto* waypoint = std::get_if<Waypoint>(&element)) {
       waypoint->translationTarget.translation =
-          FlippingUtil::MirrorFieldPosition(
-              waypoint->translationTarget.translation);
-      waypoint->rotationTarget.rotation = FlippingUtil::MirrorFieldRotation(
-          waypoint->rotationTarget.rotation);
+          position(waypoint->translationTarget.translation);
+      waypoint->rotationTarget.rotation =
+          heading(waypoint->rotationTarget.rotation);
     }
+    // An EventTrigger has nothing to transform. Java rebuilds it from its own
+    // fields, which is the same as leaving it alone.
   }
 }
 
-void Path::UndoFlip() {
-  if (!IsValid()) {
-    return;
-  }
+}  // namespace
 
-  if (!m_flipped) {
-    return;
+Path& Path::SetFlipped(bool flipped) {
+  if (m_flipped == flipped) {
+    return *this;
   }
-  // A rotational flip is its own inverse, so undoing one is applying it again.
-  // Clearing the latch first is what lets Flip() past its early return; setting
-  // it again afterwards is what leaves the path marked un-flipped.
-  m_flipped = false;
-  Flip();
-  m_flipped = false;
+  // The transform is its own inverse, so one implementation serves both
+  // directions. Written out rather than routed through FlippingUtil because
+  // alliance flipping is always a half-turn about the field center whatever
+  // symmetry the field has, and reaching through FlippingUtil would mean
+  // forcing and restoring its symmetry type around the loop.
+  const double sizeX = field::FlippingUtil::GetFieldSizeX();
+  const double sizeY = field::FlippingUtil::GetFieldSizeY();
+  TransformElements(
+      m_pathElements,
+      [sizeX, sizeY](const wpi::math::Translation2d& t) {
+        return wpi::math::Translation2d{
+            wpi::units::meter_t{sizeX - t.X().value()},
+            wpi::units::meter_t{sizeY - t.Y().value()}};
+      },
+      [](const wpi::math::Rotation2d& r) {
+        return r - wpi::math::Rotation2d{wpi::units::radian_t{std::numbers::pi}};
+      });
+  m_flipped = flipped;
+  return *this;
+}
+
+Path& Path::SetMirrored(bool mirrored) {
+  if (m_mirrored == mirrored) {
+    return *this;
+  }
+  TransformElements(m_pathElements, field::FlippingUtil::MirrorFieldPosition,
+                    field::FlippingUtil::MirrorFieldRotation);
+  m_mirrored = mirrored;
+  return *this;
 }
 
 // ---------------------------------------------------------------------------
@@ -768,9 +909,11 @@ wpi::math::Rotation2d Path::GetInitialModuleDirection(
 
 Path Path::Copy() const {
   Path copied{m_pathElements, m_pathConstraints, RequireGlobals()};
+  copied.m_handoffMode = m_handoffMode;
+  copied.m_tankDriveDirection = m_tankDriveDirection;
   copied.m_flipped = m_flipped;
-  copied.m_isValid = m_isValid;
+  copied.m_mirrored = m_mirrored;
   return copied;
 }
 
-}  // namespace bline
+}  // namespace bline::path

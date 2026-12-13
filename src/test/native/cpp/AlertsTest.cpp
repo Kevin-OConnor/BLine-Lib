@@ -15,13 +15,13 @@
 
 #include "BLineTestSupport.hpp"
 #include "bline/Alerts.hpp"
-#include "bline/Path.hpp"
+#include "bline/path/Path.hpp"
 
 using bline::ClearAlerts;
-using bline::Path;
-using bline::PathConstraints;
-using bline::RotationTarget;
-using bline::TranslationTarget;
+using bline::path::Path;
+using bline::path::PathConstraints;
+using bline::path::RotationTarget;
+using bline::path::TranslationTarget;
 using bline::testsupport::ActiveAlerts;
 using bline::testsupport::AlertCapture;
 using bline::testsupport::CapturedAlert;
@@ -109,17 +109,20 @@ TEST_CASE("ClearAlerts destroys the backend alerts rather than hiding them",
   REQUIRE(alerts.Contains("again"));
 }
 
-TEST_CASE("A path that cannot be followed raises a HIGH alert", "[alerts]") {
+TEST_CASE("Building an unfollowable path is silent", "[alerts]") {
   GlobalConstraintsGuard guard;
   AlertCapture alerts;
 
-  // HIGH rather than MEDIUM is a judgment the Java line does not make -- it logs
-  // everything at WARNING. An invalid path is never followed, so the routine
-  // depending on it silently does nothing, which is what HIGH is for.
+  // Construction and validation no longer raise anything. Upstream moved
+  // validation onto a fresh snapshot taken at each execution, so a dashboard
+  // that polls IsValid(), or a test that asks, would otherwise fill the alert
+  // group with conditions nobody is acting on. The HIGH alert for a path that
+  // cannot be followed is raised where it matters, by the follower refusing to
+  // initialize; FollowerTest.cpp covers that.
   Path path{{RotationTarget{Rotation2d{}, 0.5}}, std::nullopt, kTestGlobals};
   REQUIRE_FALSE(path.IsValid());
 
-  REQUIRE(alerts.LevelOf("single rotation target") == Alert::Level::HIGH);
+  REQUIRE(alerts.Texts().empty());
 }
 
 TEST_CASE("A constraint the library worked around raises a MEDIUM alert",

@@ -11,7 +11,7 @@
 #include <wpi/math/geometry/Translation2d.hpp>
 #include <wpi/smartdashboard/Field2d.hpp>
 
-#include "bline/Path.hpp"
+#include "bline/path/Path.hpp"
 
 /**
  * Draws BLine paths on a WPILib `Field2d` widget.
@@ -22,8 +22,8 @@
  * ```
  * wpi::Field2d field;
  *
- * bline::BLineField::DrawPath(&field, scoreTwoPath);
- * bline::BLineField::DrawPath(&field, "Leave", leavePath);
+ * bline::field::BLineField::DrawPath(&field, scoreTwoPath);
+ * bline::field::BLineField::DrawPath(&field, "Leave", leavePath);
  * ```
  *
  * ### Why object names end in "Trajectory"
@@ -57,7 +57,12 @@
  *     that happens when two paths are given the same explicit name. Pass a name
  *     explicitly, or keep paths in named variables, to avoid it entirely.
  */
-namespace bline::BLineField {
+namespace bline::field::BLineField {
+
+// Aliased rather than written out at each use. The drawing functions take a
+// parameter named `path`, which would otherwise shadow the `bline::path`
+// namespace and make every qualified mention of the type ill-formed.
+using Path = bline::path::Path;
 
 /**
  * Draws a path's polyline under a generated, stable object name.
@@ -111,4 +116,4 @@ void ClearAutoNames();
 std::vector<wpi::math::Pose2d> ToPoses(
     const std::vector<wpi::math::Translation2d>& points);
 
-}  // namespace bline::BLineField
+}  // namespace bline::field::BLineField

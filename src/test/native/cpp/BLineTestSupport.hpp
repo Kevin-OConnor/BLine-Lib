@@ -19,10 +19,16 @@
 #include <wpi/util/string.hpp>
 
 #include "bline/Alerts.hpp"
-#include "bline/FlippingUtil.hpp"
-#include "bline/Path.hpp"
+#include "bline/field/FlippingUtil.hpp"
+#include "bline/path/Path.hpp"
 
 namespace bline::testsupport {
+
+// The library moved into per-domain namespaces upstream; the helpers below read
+// better with the two they touch brought in rather than qualified at every use.
+namespace FlippingUtil = bline::field::FlippingUtil;
+using bline::path::DefaultGlobalConstraints;
+using bline::path::Path;
 
 /**
  * Saves and restores FlippingUtil's three process-global settings.
