@@ -214,7 +214,7 @@ tasks.register('regenerateParityFixtures', JavaExec) {
     description = 'Regenerates src/test/resources/parity from the Java implementation'
     group = 'Verification'
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'bline.ParityFixtures'
+    mainClass = 'bline.parity.ParityFixtures'
     jvmArgs '--enable-native-access=ALL-UNNAMED'
 }
 
