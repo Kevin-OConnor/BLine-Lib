@@ -1,272 +1,351 @@
-# BLine-Lib for WPILib 2027 Alpha 7
+# BLine-Lib 2027 beta
 
-The `wpilib-2027` branch adapts BLine-Lib 0.9.1 to
-WPILib `2027.0.0-alpha-7` and Java 25. It is a compatibility line for the same
-BLine path behavior, not an independent feature fork. The stable, default
-release line remains [`main`](https://github.com/edanliahovetsky/BLine-Lib)
-for WPILib 2026.
+BLine **2027.0.0-beta.3** targets **WPILib 2027.0.0-alpha-7 and Java 25**.
+The stable WPILib 2026 release
+remains on [`main`](https://github.com/edanliahovetsky/BLine-Lib).
+Later WPILib alphas require validation before being called supported.
 
-This line uses **Commands v2 only**. Commands v3 is not supported.
+## Installation
 
-## Install the Tagged candidate
-
-The current vendordep resolves the immutable Tagged candidate
-`v0.9.1-wpilib2027.alpha07.01`. This candidate is available for exact public
-installation and Human acceptance, but it is not yet a GitHub Formal Release.
-
-1. Remove the stable BLine vendordep and any Commands v3 vendordep from the
-   robot project.
-2. Install the **Commands v2** vendordep if the project does not already have it:
-   **WPILib: Manage Vendor Libraries → Install new libraries (offline) →
-   CommandsV2**. BLine declares it under `requires`, so the build fails naming it
-   otherwise.
-3. In WPILib VS Code, run **WPILib: Manage Vendor Libraries** and choose
-   **Install new libraries (online)**.
-4. Install this compatibility manifest:
-
-   ```text
-   https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/wpilib-2027/BLine-Lib-2027.json
-   ```
-
-5. Confirm the project resolves BLine-Lib and
-   `org.wpilib.commandsv2:commandsv2-java:2027.0.0-alpha-7` (or
-   `commandsv2-cpp` in a C++ project), then compile the robot project.
-
-Artifacts resolve from BLine's own Maven repository, served from the generated
-`maven` branch of this repository:
+In a WPILib 2027.0.0-alpha-7 Java project, use **WPILib: Manage Vendor
+Libraries → Install new libraries (online)** with:
 
 ```text
-https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/maven/
+https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/wpilib-2027/BLine-Lib-2027.json
 ```
 
-JitPack is no longer an install path for this line. JitPack cannot build or
-publish the native zips the C++ half needs, so the 2027 line publishes a real
-Maven tree instead. The coordinates changed with it:
-
-| Before | Now |
-| --- | --- |
-| `com.github.edanliahovetsky:BLine-Lib:v0.9.1-wpilib2027.alpha07.01` | `org.bline:BLine-Lib-java:0.9.1-wpilib2027.alpha07.01` |
-| (none) | `org.bline:BLine-Lib-cpp:0.9.1-wpilib2027.alpha07.01` |
-
-The leading `v` is gone from the dependency version because it was a JitPack tag
-reference, not a Maven version. The Git tag keeps its `v` prefix. This rename is
-breaking for anyone already consuming the 2027 line by Gradle coordinate; it is
-not breaking for anyone installing through the vendordep, which is the supported
-path. The 2027 line has no Formal Release yet, so this is the last point at
-which the rename is free.
-
-The manifest declares `wpilibYear` as `2027_alpha7`, matching the WPILib tooling
-identifier and local installation directory of the Alpha 7 release. Alpha 6
-required the mismatched `2027_alpha5` identifier; Alpha 7 does not, so the
-manifest now names its own alpha. The 2026 and 2027 manifests retain the same
-BLine UUID, so WPILib treats them as the same library and they cannot coexist in
-one robot project.
-
-Alpha 7 vendordeps are not compatible with Alpha 6, so
-`v0.9.1-wpilib2027.alpha06.01` is superseded rather than supported in parallel.
-
-The manifest resolves BLine-Lib at the exact immutable version
-`0.9.1-wpilib2027.alpha07.01`, published by CI from the Git tag
-`v0.9.1-wpilib2027.alpha07.01`. A separate Human acceptance pass installs this
-same vendordep in a pristine project before any GitHub Formal Release is
-authorized.
-
-## Migrate from the stable line
-
-Keep the same path JSON, BLine constraints, field-flipping choices, and
-Commands v2 scheduling model. The compatibility work preserves BLine-owned
-behavior and defaults; it does not add compatibility features or deliberate
-behavior changes.
-
-WPILib 2027 moves Java packages from `edu.wpi.first` to `org.wpilib`. Update
-your robot-project WPILib imports accordingly. For example:
-
-```java
-import org.wpilib.math.controller.PIDController;
-import org.wpilib.command2.Command;
-```
-
-BLine's public package remains `frc.robot.lib.BLine`. Review compiler errors
-for other upstream WPILib type or package changes in your robot code, and keep
-the robot project on Java 25.
-
-### Moving a robot project from Alpha 6 to Alpha 7
-
-Alpha 7 moved several symbols this line depends on. Robot code using the same
-symbols needs the same edits:
-
-| Alpha 6 | Alpha 7 |
-| --- | --- |
-| `org.wpilib.math.util.Pair` | `org.wpilib.util.Pair` (moved from wpimath to wpiutil) |
-| `Rotation2d.kZero`, `Rotation2d.kPi` | `Rotation2d.ZERO`, `Rotation2d.PI` |
-| `SmartDashboard.putData("Field", field)` | `TunableRegistry.publish("Field", field)`, or `Telemetry.log("Field", field)` for a snapshot |
-| `Field2d` as `Sendable` / `NTSendable` | `Field2d` implements `TelemetryLoggable`, `ComplexTunable`, `AutoCloseable` |
-| Jackson on the runtime classpath | `io.avaje:avaje-jsonb` |
-
-WPILib Alpha 7 artifacts publish to
-`https://frcmaven.wpi.edu/artifactory/release/`. The `release-2027` repository
-stops at Alpha 6.
-
-Note one naming inconsistency: the Gradle coordinate is
-`org.wpilib.tunables:tunables-java` (plural) while the package is
-`org.wpilib.tunable` (singular).
-
-## Compatibility versioning
-
-Compatibility releases retain the shared BLine base version and add a
-zero-padded WPILib alpha and compatibility revision:
-
-```text
-v0.9.1-wpilib2027.alpha07.01       immutable Git tag
-0.9.1-wpilib2027.alpha07.01        vendordep version
-```
-
-The leading `v` is omitted from the vendordep version because WPILib compares
-that field as a version. A compatibility-only rebuild increments the final
-two-digit revision. A later WPILib alpha increments the two-digit alpha field.
-Failed candidate tags remain immutable, so a retry receives the next revision.
-
-Alpha and beta GitHub Releases are prereleases. A tag, a CI publish to the
-`maven` branch, or a development-branch push alone is not a Formal Release.
-
-Java and C++ release together: one version, one tag, one vendordep manifest, one
-CI release job. A C++ build failure on any of the five published platforms blocks
-the Java release too. That coupling is deliberate, not incidental.
-
-## The C++ line
-
-The vendordep declares `cppDependencies` alongside `javaDependencies` under the
-same UUID, so a single install serves both languages: GradleRIO resolves only the
-half matching the robot project's language. The install steps above are the same
-for a C++ project.
-
-**The C++ library is complete at this version.** Every part of the Java library is
-ported — the leaf utilities, the path model, JSON loading, the `FollowPath`
-tracking command, and the `BLineField` / `BLineCommands` integration helpers — and
-it builds, links, tests and publishes for all five platforms (`linuxsystemcore`,
-`linuxarm64`, `linuxx86-64`, `windowsx86-64`, `osxuniversal`). `CPP_PORT_PLAN.md`
-records how the two implementations are held to the same behavior: shared parity
-fixtures, ported test suites, and golden traces the two languages replay against
-each other.
-
-What is outstanding is acceptance, not implementation. No C++ robot project has
-installed this vendordep and deployed to Systemcore hardware; see
-[Validation evidence](#validation-evidence).
-
-The C++ headers install under the `bline/` prefix rather than the Java line's
-`frc.robot.lib.BLine` package path, because vendordep headers land in a shared
-include directory in the robot project and need a prefix that will not collide
-with team code. Everything is in namespace `bline`. `<bline/BLine.hpp>` is an
-umbrella header over the whole library.
-
-The library is a **static** library (`sharedLibrary: false`, `libName: "BLine"`),
-so its object code links into the robot program and nothing extra is deployed.
-The manifest also names a `sources` classifier, so a debugger can step into BLine
-in a robot project the same way it steps into WPILib.
-
-### The Commands v2 requirement is now enforced
-
-BLine's public API is built on Commands v2 in both languages, so the manifest
-declares the Commands v2 vendordep under `requires`. Two consequences:
-
-- A robot project without it fails at Gradle configure time, naming Commands v2.
-  Before, a Java project silently received `commandsv2-java` transitively through
-  BLine's POM, and a C++ project failed at link time with unresolved `wpi::cmd`
-  symbols and no indication of why.
-- Installing BLine through **Install new libraries (online)** may show a warning
-  that it could not install the required dependency automatically. That is
-  expected: Commands v2 ships with WPILib as an offline vendordep and has no
-  online manifest URL to fetch. Install it from **Install new libraries
-  (offline)** and build again.
-
-This is a behavior change for a Java project that was relying on the transitive
-jar without the vendordep installed. It is the one deliberate compatibility break
-in this release beyond the coordinate rename.
-
-### Building the C++ half from source
-
-`./gradlew build` builds both languages. On Windows this requires **Visual Studio
-2026** (MSVC toolset 14.51 or newer) — see the README's *Build From Source*. The
-C++ API reference is generated by `./gradlew doxygen`, which needs Doxygen on
-`PATH` and is deliberately outside the `build` lifecycle.
-
-## Validation evidence
-
-Both maintained lines run parity tests through BLine's public API using real
-path JSON and the real Commands v2 scheduler. The coverage includes field
-geometry and flipping, constraints, and defaults.
-
-GitHub Actions builds `main` with Java 17 and WPILib 2026. On `wpilib-2027` it
-runs the dual-language build on every push and pull request: Java 25 and WPILib
-Alpha 7 plus the native library and its Catch2 suite, across all five published
-platforms, followed by a combine job that fails the run if any platform is
-missing from the merged Maven tree. A release tag additionally publishes that
-tree to the `maven` branch. These workflows are informational, not required
-protection checks.
-
-The Alpha 6 candidate's pre-publication compatibility dependency was compiled
-from exact source commit `4dd378b77a0ec73d4c89efb752756728d138801a` in a clean
-consumer with no Maven Local, composite build, or project dependency. A
-local-only real WPILib 2027 RobotCode project then loaded a deployed BLine path
-and scheduled `FollowPath` with Commands v2. Its final deterministic run passed
-all five numeric assertions: DriverStation autonomous-enabled, finite output,
-overall verdict, endpoint error `0.038710 m` within the `0.08 m` limit, and
-stopped output exactly `0`. It recorded 82 samples over 1.592 seconds.
-
-That RobotCode evidence was produced against Alpha 6 and does **not** carry over
-to `v0.9.1-wpilib2027.alpha07.01`. The Alpha 7 candidate currently has the
-library's own test suite green on `2027.0.0-alpha-7` and nothing more; its
-clean-consumer compile and RobotCode run are outstanding.
-
-The C++ half adds a second outstanding acceptance pass: installing this
-vendordep in a pristine WPILib 2027 **C++** robot project, compiling against
-`<bline/BLine.hpp>`, and deploying to Systemcore hardware. Neither language's
-acceptance pass has been run against Alpha 7. The Tagged candidate
-is verified separately through its exact public coordinate before Human
-acceptance.
-
-What *has* been verified offline, without a network or hardware:
-
-- The manifest's `wpilibYear` matches the literal GradleRIO 2027.0.0-alpha-7 pins
-  (`2027_alpha7`), which NativeUtils compares by exact string equality.
-- Every UUID in the manifest is well formed, and the Commands v3 conflict entry
-  names the UUID `CommandsV3.json` actually declares. It previously did not.
-- The staged Maven tree matches the manifest coordinate for coordinate, including
-  classifiers and checksums. `./gradlew verifyMavenTree` performs this check and
-  CI runs it on every platform leg; see [RELEASE.md](RELEASE.md).
-
-What that cannot cover is the hosting itself: that
-`https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/maven/` serves those
-paths once the `maven` branch exists, and that GradleRIO resolves them from a
-real robot project. Both are part of the acceptance pass.
-
-## Validation limits
-
-The RobotCode harness integrates commanded chassis velocity into pose feedback
-at a fixed 20 ms step. It proves that the real dependency installs, a real path
-loads, Commands v2 schedules BLine, finite output reaches the endpoint within
-the timeout, and output stops afterward.
-
-It does **not** model drivetrain or module dynamics, traction, latency, sensor
-noise, closed-loop drivetrain controllers, Systemcore hardware, or a physical
-robot. It is not drivetrain-performance or real-robot validation.
-
-## Documentation and artifacts
-
-The generated BLine documentation site and published Pages Javadocs remain the
-stable WPILib 2026 documentation surface. GitHub Pages for this repository is
-served from `main:/docs`, so the 2027 line does not publish a reference site of
-its own.
-
-The compatibility artifacts carry the reference instead. The Java half publishes
-its Java 25 sources and Javadoc jars; the C++ half publishes headers and sources
-zips. CI additionally generates both references on every run — Javadoc and
-Doxygen — and attaches them to the run as the `api-reference` artifact, so the
-exact API of any commit can be read without replacing the stable site.
-
-Locally:
+The command-line equivalent from the robot project is:
 
 ```bash
-./gradlew javadoc   # build/docs/javadoc/index.html
-./gradlew doxygen   # build/docs/doxygen/html/index.html
+./gradlew vendordep --url=https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/wpilib-2027/BLine-Lib-2027.json
+./gradlew build
 ```
+
+Use `gradlew.bat` on Windows. Remove an older `BLine-Lib.json` first so the
+project has only one BLine vendordep. The beta resolves
+`com.github.edanliahovetsky:BLine-Lib:v2027.0.0-beta.3` from JitPack and includes
+binary, sources, and Javadoc jars. Select the command framework in your robot
+project; BLine does not install Commands v2 or v3 for you.
+
+Use the [2027 beta editor](https://web-beta.bline-web.pages.dev/) with this
+library. The package migration is listed under [Imports and internal structure](#imports-and-internal-structure).
+This guide and the packaged Javadoc describe the beta; the hosted Javadoc
+remains the stable WPILib 2026 reference.
+
+## Robot setup
+
+The year-specific `BLine-Lib-2027.json` describes one Java artifact containing
+both adapters. Your robot project supplies its chosen command framework;
+BLine's published dependencies do not install either framework for you.
+
+| Robot project | Builder | Drive requirement | Scheduler |
+| --- | --- | --- | --- |
+| Commands v3 | `FollowPath.Builder` | `Mechanism` | `Scheduler.getDefault()` |
+| Commands v2 | `FollowPathV2.Builder` | `Subsystem` | `CommandScheduler.getInstance()` |
+
+Both constructors require, in order:
+
+```java
+import bline.commands.FollowPath;
+import bline.following.DriveType;
+import bline.path.Path;
+
+var paths = new FollowPath.Builder(
+    DriveType.TANK, drive,
+    drive::getPose, drive::resetPose,
+    drive::getMeasuredRobotRelativeVelocity, drive::driveRobotRelative,
+    translationPID, rotationPID, crossTrackPID
+).withDefaultShouldFlip();
+
+var auto = paths.build(new Path("score")).withPoseReset();
+```
+
+Use `DriveType.SWERVE`, `MECANUM`, or `TANK` for the actual robot. The path
+file does not select the robot's drivetrain. The callbacks use WPILib's
+`Pose2d` and `ChassisVelocities`, with **robot-relative m/s and rad/s** for
+velocity feedback and output. Your drivetrain still applies its kinematics,
+wheel/module control and wheel-speed saturation.
+
+Translation and cross-track PIDs take metres and produce m/s; the heading PID
+takes radians and produces rad/s. BLine resets all three controllers at every
+execution and applies the path's endpoint tolerances. Controller gains,
+integral settings and period remain under team control. Configure continuous
+heading behavior through the follower; it enables the controller's wrapped
+input. Use distinct controllers for drivetrains that can run concurrently.
+No track width is required by BLine's chassis limiter. Tank kinematics still
+need track width in your robot code.
+
+For a TimedRobot v3 project, call `Scheduler.getDefault().run()` from
+`robotPeriodic()`, schedule `auto` in `autonomousInit()`, and cancel the
+appropriate commands when autonomous ends. V2 uses its `CommandScheduler`
+equivalents. OpModeRobot projects use WPILib's op-mode lifecycle and scheduler.
+Use the same scheduler consistently for followers and their registered events.
+
+A v3 sequence can await each path without retaining its drive requirement:
+
+```java
+var auto = Command.noRequirements(co -> {
+    co.await(paths.build(pathA).withPoseReset());
+    co.await(paths.build(pathB));
+}).named("Collect and score");
+Scheduler.getDefault().schedule(auto);
+```
+
+V2 retains `BLineCommandsV2.sequence(...)` and its other proxy composition
+helpers. Use `org.wpilib.command3` or `org.wpilib.command2` imports for the
+selected framework, and `org.wpilib` imports for WPILib 2027 types.
+
+### OpModeRobot projects
+
+At startup, `OpModeRobot` finds annotated op modes by loading every classpath
+class whose name starts with the robot class's package, such as `frc.robot`.
+Releases through 2027.0.0-beta.2 placed BLine under `frc.robot.lib.BLine`, so
+that scan also loaded the command adapter for the framework your project does
+not use. That adapter cannot load, and the robot crashed with
+`NoClassDefFoundError` for `org/wpilib/command3/Command` (Commands v2 projects)
+or `org/wpilib/command2/Subsystem` (Commands v3 projects). BLine now lives under
+`bline`, outside the scan. After updating, remove any `runtimeOnly` dependency
+on the other command framework that was added to work around the crash.
+TimedRobot projects were not affected.
+
+## Execution options and mutable paths
+
+A builder holds robot wiring and an optional shared flip policy. `build(path)`
+returns a new command. `withPoseReset()`, `withShouldFlip(BooleanSupplier)`,
+`withShouldMirror(BooleanSupplier)` and `withTankDriveDirection(...)` modify
+only that command; they do not configure the builder or subsequent commands.
+Capture their fluent return values, as required by WPILib's command checker.
+
+Every execution validates and copies the current source `Path`, samples its
+transform policies once, resets pose when requested and eligible, then captures
+the measured starting pose. Editing the source affects the next run, never an
+active run. Files are not reread automatically.
+
+`path.setFlipped(boolean)` and `path.setMirrored(boolean)` express desired
+states and are idempotent. `isFlipped()` and `isMirrored()` report those states.
+Use these instead of repeated geometric toggles.
+
+A path may contain one translation-bearing destination or begin with a rotation
+or event. BLine supplies the measured starting pose for that execution. With no
+authored start, `withPoseReset()` warns once and skips reset. The editor's grey
+preview-start robot supplies an equivalent movable start for its ideal preview;
+it is private editor metadata and is not an authored robot-path element.
+
+For a manual reset, use `path.getAuthoredStartPose().ifPresent(drive::resetPose)`.
+It returns empty for a current-pose start; `getStartPose()` throws in that case.
+The overload taking a `Rotation2d` supplies the heading for a translation-only
+authored start. A starting waypoint supplies its own heading. For module
+preorientation without an authored start, pass `drive::getPose` to
+`getInitialModuleDirection(...)`.
+
+Load JSON with `new Path("score")`, `new Path(projectDirectory, "score")`, or
+`Path.fromJson(json, defaults)`. Structural file errors name the file and
+relevant element/field. Executable validity is checked again when following,
+so programmatic edits are included. The former `JsonUtils` and resolved constraint records
+are internal; use `Path` APIs for loading/editing. Missing optional constraints retain
+their defaults; present malformed values report the constraint and field. Rejected
+loads leave shared project defaults unchanged.
+
+`path.isValid()` checks the current elements and resolved constraints using the
+execution validation, without logging or changing the path. Construction and
+editing remain permissive. `reorderElements(...)` requires each existing index
+exactly once and rejects invalid orders without changing the path.
+
+## Reusable constraint presets
+
+`inRange(start, end)` copies a preset into an inclusive ordinal range;
+`PathConstraints.combine(...)` combines copies in first-match precedence order:
+
+```java
+var intake = new Path.PathConstraints()
+    .setMaxVelocityMetersPerSec(1.5)
+    .setMaxAccelerationMetersPerSec2(2.0);
+var cruise = new Path.PathConstraints().setMaxVelocityMetersPerSec(4.0);
+path.setPathConstraints(Path.PathConstraints.combine(intake.inRange(1, 3), cruise));
+```
+
+Here translation ordinals 1-3 use intake limits; elsewhere the speed is 4 m/s
+and acceleration inherits the project default. Neither preset is modified.
+Ordinals are zero-based: translation limits count waypoints/translation targets;
+angular limits count waypoints/rotation targets. Events and the measured ghost
+start add no ordinal. Existing ranges are intersected, not shifted. Minimum
+speeds participate too; end tolerances stay path-wide with the first supplied
+value winning. The helper Javadocs include overlap and preset-reuse examples.
+
+## Handoffs and endpoints
+
+`HandoffMode.RADIUS` uses distance to the target. `HandoffMode.PROGRESS` uses
+projection along the incoming segment; crossing its threshold does not require
+staying within the displayed gate's lateral endpoints. In either mode the
+handoff distance is measured in metres.
+
+Resolution is **element → path → project default → Radius**:
+
+```java
+var target = new Path.TranslationTarget(3, 2)
+    .withHandoffMode(HandoffMode.PROGRESS)
+    .withHandoffDistanceMeters(.3);
+path.setHandoffMode(HandoffMode.PROGRESS); // Optional path default
+path.clearHandoffMode();                 // Inherit project default
+Path.setDefaultHandoffMode(HandoffMode.RADIUS);
+```
+
+JSON stores `handoff_mode` on the path or translation target and
+`default_handoff_mode` in project kinematic constraints. Values are `radius`
+and `progress`. Existing `intermediate_handoff_radius_meters` distance keys
+remain supported in both modes. Shared project defaults remain shared; each
+execution resolves them once. Loading a path from another project installs its
+configuration for subsequent runs. Reading defaults alone has no side effects:
+
+```java
+var defaults = Path.loadProjectDefaults(autosDirectory);
+Path.setProjectDefaults(defaults); // Apply constraints and handoff mode together
+```
+
+`ProjectDefaults` is immutable and contains `constraints()` and `handoffMode()`.
+The older `loadGlobalConstraints(...)` returns numerical values only and does not
+change either installed setting. `setDefaultGlobalConstraints(...)` changes only
+the numbers; `setDefaultHandoffMode(...)` changes only the mode.
+
+Rotation interpolation uses ordered geometric progress independently of early
+translation handoffs. A join continues from the previously requested heading;
+PID and slew limits still control actual motion. There is no trajectory or
+trapezoidal motion-profile controller.
+
+With zero final minimum translation velocity, translation is commanded to zero
+at position tolerance, and the path completes when the applicable heading tolerance
+is also met. Completion does not wait for measured or commanded velocity to settle. With a positive final minimum, the path completes at
+the position tolerance with best-effort rotation and retains its achieved
+velocity output for the next command. It does not jump instantly to the
+minimum. Cancellation and faults stop output. Teams must deliberately handle
+what runs after a rolling exit.
+
+Tank ignores intermediate authored rotations. At position tolerance it switches
+directly to the last waypoint's body heading, with zero forward speed. A rolling tank exit skips that
+stationary alignment. Swerve/mecanum can rotate while translating.
+
+A tank can only travel the way it faces, so its forward speed request is scaled by the cosine of the
+heading error (never below zero). The robot slows while it turns toward the requested direction and
+pivots in place when it is more than 90 degrees off, rather than carrying full speed through a turn it
+cannot make.
+
+Tank limiting selects forward speed and turn rate jointly by the approximately closest next
+velocity vector, subject to angular slew and the combined forward/cornering
+acceleration limit. Apart from the heading-alignment scaling above, it does not
+prioritize turn rate or automatically lower the speed request for tighter turns. The editor uses the same limiter with ideal,
+PID-free guidance. This one-step choice can sustain a saturated turn instead of
+temporarily turning less to make room for braking; test your paths and controller
+tuning, especially high-speed bends. It is not a guarantee of path convergence.
+
+The standalone public `TankRateLimiter.limit(...)` accepts robot-relative
+`ChassisVelocities` requests and previous state, timestep, translation/angular
+acceleration and speed limits, and `DriveDirection`. It returns new velocities
+with `vy = 0`, leaving inputs unchanged. Its Javadoc includes a complete call
+with units. `dt` and limits must be finite and positive. It ignores input `vy`;
+wheel limits and kinematics remain the drivetrain's responsibility. Unlike
+`HolonomicRateLimiter`, the tank utility does not take field-relative velocities.
+
+## Tank driving direction
+
+The editor's **Drive forward** / **Drive backward** buttons save exported robot
+behavior. Preview and generation use that same direction:
+
+```json
+"tank_drive_direction": "backward"
+```
+
+Resolution is **explicit command override → saved path direction → Forward**.
+Older files without the property remain Forward. The editor migrates an older
+`preview.tank_direction` only when the new property is absent, then removes the
+duplicate metadata value. Invalid JSON direction values produce a loading error.
+
+```java
+var saved = paths.build(path);
+var forward = paths.build(path).withTankDriveDirection(DriveDirection.FORWARD);
+var backward = paths.build(path).withTankDriveDirection(DriveDirection.BACKWARD);
+path.setTankDriveDirection(DriveDirection.BACKWARD);
+DriveDirection direction = path.getTankDriveDirection();
+```
+
+Backward means rear-first travel through the same element order. It changes
+neither authored headings nor transforms nor reset behavior. Swerve/mecanum
+ignore the saved property; explicitly requesting Backward on a holonomic
+command is an invalid configuration.
+
+## Event commands
+
+Register keys during robot setup, using the selected framework adapter:
+
+```java
+FollowPath.registerEventTrigger("intake", intakeCommand);
+FollowPath.registerEventTrigger("setGoal", () -> intake.setGoal(goal));
+```
+
+Reached events are queued in path order and dispatched by the default scheduler
+outside the follower, normally one cycle later. Final-segment events are retained
+when a path finishes inside its endpoint tolerance. An event command can outlive
+the follower and its surrounding path sequence. WPILib still enforces ordinary
+requirements and scope rules; scheduling an already-running command does not
+necessarily restart it. Runnable callbacks must not block the robot loop.
+
+Canceling a follower removes only that execution's pending events. Already
+scheduled commands belong to the robot application's lifecycle. On a whole-auto
+abort or mode transition, a team using global cancellation can do:
+
+```java
+Scheduler.getDefault().cancelAll();
+FollowPath.clearPendingEventTriggers();
+```
+
+V2 dispatches independently of the active button loop. It uses its scheduler and
+`FollowPathV2.clearPendingEventTriggers()`.
+Teams with other commands to preserve should cancel only their owned commands.
+
+## Existing telemetry and field display
+
+`paths.withTelemetry(table)` sends existing `FollowPath/...` signals to an
+application-owned WPILib `TelemetryTable` in subsequently built commands.
+For example, a robot with an existing DataLog can create its table with
+`new TelemetryTable(new DataLogTelemetryBackend(log, ""))`.
+Logging callbacks remain supported. This does not add a second logger,
+tuning interface or new library metrics.
+
+`BLineField.drawPath(field, path)` and its named overload still display paths
+on `Field2d`. In WPILib 2027, use `org.wpilib.smartdashboard.Field2d` and the
+new telemetry API to publish the existing widget with `table.log("Field", field)`
+in your periodic logging. The robot review examples demonstrate framework
+setup and lifecycle wiring.
+
+## Imports and internal structure
+
+The beta groups public types by responsibility:
+
+| Package under `bline` | Public application API |
+| --- | --- |
+| `path` | `Path` and its nested elements/constraints, `ProjectDefaults`, `HandoffMode`, `DriveDirection` |
+| `commands` | `FollowPath`, `FollowPathV2`, `BLineCommandsV2` |
+| `following` | `DriveType`, `HolonomicRateLimiter`, `TankRateLimiter` |
+| `field` | `BLineField`, `FlippingUtil` |
+
+Update older flat-package imports to these packages. Builder arguments and fluent
+execution options retain the same signatures. Both command adapters still share
+one control implementation; swerve and mecanum share holonomic control.
+
+**Root package change.** BLine 2027.0.0-beta.2 and earlier, including the stable
+2026 release, use the root package `frc.robot.lib.BLine`. This beta line now uses
+`bline`. From an earlier beta, replace `frc.robot.lib.BLine.` with `bline.` in
+your imports, for example `import bline.commands.FollowPathV2;`; class names,
+subpackages and signatures are unchanged. From 2026, use the table above. The
+old root was inside the template robot package, which
+[OpModeRobot scans](#opmoderobot-projects) at startup.
+
+The former `ChassisRateLimiter` utility is now
+`bline.following.HolonomicRateLimiter`. Its `limit(...)` arguments
+and limiting behavior are unchanged.
+
+`PreparedPath` and `FollowerSession` are internal bridges between packages, not
+supported configuration APIs for robot code. Their Java-public visibility is
+needed across package boundaries. The parser, controllers, traversal helpers,
+and event queue remain package-private. The former public `JsonUtils` and raw
+resolved-constraint inspection APIs have no supported direct replacements; use
+the authored `Path` API for loading and editing.

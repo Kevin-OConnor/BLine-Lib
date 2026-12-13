@@ -1,45 +1,27 @@
 {
     "fileName": "BLine-Lib-2027.json",
-    "name": "BLine-Lib (WPILib 2027 Alpha 7)",
-    "version": "0.9.1-wpilib2027.alpha07.01",
+    "name": "BLine-Lib 2027 Beta",
+    "version": "2027.0.0-beta.3",
     "wpilibYear": "2027_alpha7",
     "uuid": "4b7270e9-4e8d-4e7b-8cf0-5805f12c3c7d",
     "mavenUrls": [
+        "https://jitpack.io",
         "https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/maven/"
     ],
     "jsonUrl": "https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/wpilib-2027/BLine-Lib-2027.json",
-    "requires": [
-        {
-            "uuid": "111e20f7-815e-48f8-9dd6-e675ce75b266",
-            "errorMessage": "BLine-Lib needs the Commands v2 vendordep. Install it with WPILib: Manage Vendor Libraries > Install new libraries (offline) > CommandsV2, then build again.",
-            "offlineFileName": "CommandsV2.json"
-        }
-    ],
-    "conflictsWith": [
-        {
-            "uuid": "4decdc05-a056-46cf-9561-39449bbb0130",
-            "errorMessage": "BLine-Lib for WPILib 2027 uses Commands v2 and cannot be installed with Commands v3.",
-            "offlineFileName": "CommandsV3.json"
-        }
-    ],
     "javaDependencies": [
         {
-            "groupId": "org.bline",
-            "artifactId": "BLine-Lib-java",
-            "version": "0.9.1-wpilib2027.alpha07.01"
-        },
-        {
-            "groupId": "org.wpilib.commandsv2",
-            "artifactId": "commandsv2-java",
-            "version": "wpilib"
+            "groupId": "com.github.edanliahovetsky",
+            "artifactId": "BLine-Lib",
+            "version": "v2027.0.0-beta.3"
         }
     ],
     "jniDependencies": [],
     "cppDependencies": [
         {
-            "groupId": "org.bline",
+            "groupId": "com.github.edanliahovetsky",
             "artifactId": "BLine-Lib-cpp",
-            "version": "0.9.1-wpilib2027.alpha07.01",
+            "version": "2027.0.0-beta.3",
             "libName": "BLine",
             "headerClassifier": "headers",
             "sourcesClassifier": "sources",

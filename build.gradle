@@ -1,10 +1,15 @@
 // BLine-Lib dual-language build.
 //
-// Forked from wpilibsuite/vendor-template branch 2027 (Phase 1 of CPP_PORT_PLAN.md).
-// The Java line keeps every dependency and behavior Phase 0 validated on
-// 2027.0.0-alpha-7; the native half is currently a placeholder library that
-// exists to prove the five-platform build, the native test suite, and the
-// dual-language publication before any real C++ is ported.
+// Forked from wpilibsuite/vendor-template branch 2027. The Java half tracks
+// upstream (edanliahovetsky/BLine-Lib, branch wpilib-2027) and is kept identical
+// to it; the native half exists only here, because upstream publishes Java to
+// JitPack and declares no C++ at all.
+//
+// Upstream's build.gradle is therefore NOT a drop-in replacement for this file:
+// it dropped the vendor-template plugins, the five-platform native model and the
+// Maven-tree publication that a C++ vendordep needs. When refreshing, take
+// upstream's Java configuration -- version, wpiVersion, dependencies, test
+// wiring -- and leave the native scaffolding below alone.
 import org.wpilib.toolchain.*
 import org.gradle.internal.os.OperatingSystem
 import org.wpilib.nativeutils.dependencies.WPISharedMavenDependency
@@ -21,14 +26,16 @@ plugins {
     id 'org.wpilib.GradleVsCode' version '2027.0.0'
 }
 
-// The release version. BLine-Lib-2027.json carries the same version literal and is
-// the file consumers install from the branch; Vendordep2027Test asserts the manifest's
-// two halves agree with each other.
-group = 'org.bline'
-version = '0.9.1-wpilib2027.alpha07.01'
+// Upstream's group and version. BLine-Lib-2027.json carries the same version
+// literal and is the file consumers install from the branch; Vendordep2027Test
+// asserts the manifest's two halves agree with each other.
+group = 'com.github.edanliahovetsky'
+version = '2027.0.0-beta.3'
 
 ext {
-    wpilibVersion = "2027.0.0-alpha-7"
+    // Upstream's spelling. WPILib itself is still Alpha 7; only BLine's own
+    // version moved to beta.3.
+    wpiVersion = "2027.0.0-alpha-7"
     // Alpha 7 replaced Jackson with avaje-jsonb across wpimath/wpilibj/tunables.
     // This is the version WPILib 2027 Alpha 7 itself ships.
     avajeJsonbVersion = "3.14"
@@ -41,6 +48,12 @@ var javaVersion = 25
 repositories {
     maven {
         url = "${System.getProperty('user.home')}/wpilib/2027_alpha7/maven"
+    }
+    // An all-users WPILib install puts the same tree under the Public profile
+    // instead. Declaring both means the build resolves either way; a directory
+    // that does not exist is simply an empty repository.
+    maven {
+        url = "${(System.getenv('PUBLIC') ?: 'C:/Users/Public').replace('\\', '/')}/wpilib/2027_alpha7/maven"
     }
     mavenCentral()
 
@@ -82,7 +95,7 @@ nativeUtils {
             headerClassifier = 'headers'
             sourceClassifier = 'sources'
             ext = 'zip'
-            version = wpilibVersion
+            version = wpiVersion
             targetPlatforms = nativeUtils.wpi.platforms.allPlatforms
         }
     }
@@ -95,34 +108,75 @@ java {
     withJavadocJar()
 }
 
+// Native libraries the JVM tests load. Upstream added these when the Java suite
+// started exercising HAL-backed code; they are unrelated to the C++ line below,
+// which builds its own natives.
+configurations {
+    wpilibTestNatives
+}
+
+def currentOperatingSystem = org.gradle.internal.os.OperatingSystem.current()
+def wpilibNativeClassifier = currentOperatingSystem.isMacOsX()
+    ? "osxuniversal"
+    : currentOperatingSystem.isWindows()
+        ? "windowsx86-64"
+        : "linuxx86-64"
+def wpilibNativeSharedPath = currentOperatingSystem.isMacOsX()
+    ? "osx/universal/shared"
+    : currentOperatingSystem.isWindows()
+        ? "windows/x86-64/shared"
+        : "linux/x86-64/shared"
+def wpilibTestNativeDir = layout.buildDirectory.dir("wpilib-test-natives")
+
 dependencies {
-    // WPILib dependencies
-    implementation "org.wpilib.wpilibj:wpilibj-java:${wpilibVersion}"
-    api "org.wpilib.commandsv2:commandsv2-java:${wpilibVersion}"
-    implementation "org.wpilib.wpimath:wpimath-java:${wpilibVersion}"
-    implementation "org.wpilib.wpiutil:wpiutil-java:${wpilibVersion}"
-    implementation "org.wpilib.wpiunits:wpiunits-java:${wpilibVersion}"
-    // Field2d implements TelemetryLoggable and ComplexTunable as of Alpha 7; it is
-    // no longer Sendable/NTSendable. wpilibj declares no transitive dependencies, so
-    // its supertypes must be on the compile classpath explicitly.
-    // Note the package/artifact mismatch: package org.wpilib.tunable, artifact tunables-java.
-    compileOnly "org.wpilib.telemetry:telemetry-java:${wpilibVersion}"
-    compileOnly "org.wpilib.tunables:tunables-java:${wpilibVersion}"
-    testCompileOnly "org.wpilib.telemetry:telemetry-java:${wpilibVersion}"
-    testCompileOnly "org.wpilib.tunables:tunables-java:${wpilibVersion}"
+    // WPILib dependencies. Upstream's set: FollowPath is Commands v3 and
+    // FollowPathV2 is Commands v2, so both are compileOnly and a consumer picks
+    // the one it schedules. That is a deliberate change from this branch's
+    // earlier `api commandsv2`; PublicationMetadataTest asserts the new shape.
+    implementation "org.wpilib.wpilibj:wpilibj-java:${wpiVersion}"
+    compileOnly "org.wpilib.commandsv2:commandsv2-java:${wpiVersion}"
+    compileOnly "org.wpilib:commandsv3-java:${wpiVersion}"
+    testImplementation "org.wpilib.commandsv2:commandsv2-java:${wpiVersion}"
+    testImplementation "org.wpilib:commandsv3-java:${wpiVersion}"
+    implementation "org.wpilib.wpimath:wpimath-java:${wpiVersion}"
+    implementation "org.wpilib.wpiutil:wpiutil-java:${wpiVersion}"
+    implementation "org.wpilib.wpiunits:wpiunits-java:${wpiVersion}"
+    // Required by Field2d/SmartDashboard (NTSendable); wpilibj does not pull it
+    // transitively here.
+    compileOnly "org.wpilib.ntcore:ntcore-java:${wpiVersion}"
+    compileOnly "com.fasterxml.jackson.core:jackson-annotations:2.18.3"
+    testCompileOnly "org.wpilib.ntcore:ntcore-java:${wpiVersion}"
+    testCompileOnly "com.fasterxml.jackson.core:jackson-annotations:2.18.3"
+
+    implementation "org.wpilib.telemetry:telemetry-java:${wpiVersion}"
+    compileOnly "org.wpilib.tunables:tunables-java:${wpiVersion}"
+    testImplementation "org.wpilib.tunables:tunables-java:${wpiVersion}"
 
     // JSON Simple for path loading
     implementation "com.googlecode.json-simple:json-simple:1.1.1"
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
-    testImplementation "org.wpilib.hal:hal-java:${wpilibVersion}"
-    testRuntimeOnly "org.wpilib.telemetry:telemetry-java:${wpilibVersion}"
-    testRuntimeOnly "org.wpilib.tunables:tunables-java:${wpilibVersion}"
-    testRuntimeOnly "org.wpilib.ntcore:ntcore-java:${wpilibVersion}"
-    testRuntimeOnly "org.wpilib.wpinet:wpinet-java:${wpilibVersion}"
+    testImplementation "org.wpilib.hal:hal-java:${wpiVersion}"
+    testRuntimeOnly "org.wpilib.ntcore:ntcore-java:${wpiVersion}"
+    testRuntimeOnly "org.wpilib.wpinet:wpinet-java:${wpiVersion}"
+    testRuntimeOnly "com.fasterxml.jackson.core:jackson-databind:2.19.2"
     testRuntimeOnly "io.avaje:avaje-jsonb:${avajeJsonbVersion}"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
     testRuntimeOnly "us.hebi.quickbuf:quickbuf-runtime:1.4"
+
+    wpilibTestNatives "org.wpilib.hal:hal-cpp:${wpiVersion}:${wpilibNativeClassifier}@zip"
+    wpilibTestNatives "org.wpilib.datalog:datalog-cpp:${wpiVersion}:${wpilibNativeClassifier}@zip"
+    wpilibTestNatives "org.wpilib.wpiutil:wpiutil-cpp:${wpiVersion}:${wpilibNativeClassifier}@zip"
+    wpilibTestNatives "org.wpilib.ntcore:ntcore-cpp:${wpiVersion}:${wpilibNativeClassifier}@zip"
+    wpilibTestNatives "org.wpilib.wpinet:wpinet-cpp:${wpiVersion}:${wpilibNativeClassifier}@zip"
+}
+
+tasks.register('extractWpilibTestNatives', Copy) {
+    from {
+        configurations.wpilibTestNatives.collect { zipTree(it) }
+    }
+    into wpilibTestNativeDir
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -132,9 +186,14 @@ tasks.withType(JavaCompile).configureEach {
 
 test {
     useJUnitPlatform()
-    jvmArgs '--enable-native-access=ALL-UNNAMED'
-    // PublicationMetadataTest asserts on the generated POM; the task that writes it is
-    // created by the model rules in publish.gradle, so the wiring lives there.
+    dependsOn tasks.named('extractWpilibTestNatives')
+    // PublicationMetadataTest asserts on the generated POM and on the built jar.
+    dependsOn tasks.named('jar')
+    systemProperty 'bline.jar', jar.archiveFile.get().asFile.absolutePath
+    jvmArgs '--enable-native-access=ALL-UNNAMED',
+        '--add-opens=java.base/jdk.internal.vm=ALL-UNNAMED',
+        '--add-opens=java.base/java.lang=ALL-UNNAMED'
+    systemProperty 'java.library.path', "${layout.buildDirectory.get().asFile}/wpilib-test-natives/${wpilibNativeSharedPath}"
     testLogging {
         events "failed"
         exceptionFormat = "full"
@@ -155,7 +214,7 @@ tasks.register('regenerateParityFixtures', JavaExec) {
     description = 'Regenerates src/test/resources/parity from the Java implementation'
     group = 'Verification'
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'frc.robot.lib.BLine.ParityFixtures'
+    mainClass = 'bline.ParityFixtures'
     jvmArgs '--enable-native-access=ALL-UNNAMED'
 }
 
