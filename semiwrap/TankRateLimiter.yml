@@ -1,0 +1,43 @@
+---
+
+extra_includes:
+- format
+
+defaults:
+  subpackage: following
+
+classes:
+  bline::following::TankRateLimiter:
+    methods:
+      Limit:
+        overloads:
+          ? const wpi::math::ChassisVelocities&, const wpi::math::ChassisVelocities&,
+            double, double, double, double, double, path::DriveDirection
+          :
+          const Velocity&, const Velocity&, const Limits&, double, path::DriveDirection:
+      PeakAcceleration:
+  bline::following::TankRateLimiter::Velocity:
+    attributes:
+      forward:
+      omega:
+    methods:
+      operator==:
+    inline_code: |
+      .def(py::init([](double forward, double omega) {
+             return bline::following::TankRateLimiter::Velocity{forward, omega};
+           }),
+           py::arg("forward"), py::arg("omega"))
+      .def("__repr__", [](const bline::following::TankRateLimiter::Velocity &self) {
+             return std::format("Velocity(forward={}, omega={})", self.forward,
+                                self.omega);
+           })
+  bline::following::TankRateLimiter::Limits:
+    attributes:
+      acceleration:
+      angularAcceleration:
+      speed:
+      omega:
+  bline::following::TankRateLimiter::Result:
+    attributes:
+      velocity:
+      recovering:

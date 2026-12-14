@@ -15,26 +15,33 @@ C++ line lives in this repository, so `meson.build` compiles
 
 ## What is and is not wrapped
 
-| Header | Python | |
+| C++ header | Python | |
 |---|---|---|
-| `bline/Path.hpp` | `bline.Path`, `bline.Waypoint`, … | wrapped |
-| `bline/JsonUtils.hpp` | `bline.json_utils` | wrapped |
-| `bline/FlippingUtil.hpp` | `bline.flipping_util` | wrapped |
-| `bline/ChassisRateLimiter.hpp` | `bline.chassis_rate_limiter` | wrapped |
-| `bline/BLineField.hpp` | `bline.bline_field` | wrapped |
+| `bline/path/Path.hpp` | `bline.Path`, `bline.Waypoint`, … | wrapped |
+| `bline/path/PreparedPath.hpp` | `bline.PreparedPath` | wrapped |
+| `bline/path/ProjectDefaults.hpp` | `bline.ProjectDefaults` | wrapped |
+| `bline/path/JsonPathCodec.hpp` | `bline.json_path_codec` | wrapped |
+| `bline/path/HandoffMode.hpp` | `bline.HandoffMode` | wrapped |
+| `bline/path/DriveDirection.hpp` | `bline.DriveDirection` | wrapped |
+| `bline/field/FlippingUtil.hpp` | `bline.flipping_util` | wrapped |
+| `bline/field/BLineField.hpp` | `bline.bline_field` | wrapped |
+| `bline/following/FollowerSession.hpp` | `bline.following.FollowerSession` | wrapped |
+| `bline/following/DriveType.hpp` | `bline.following.DriveType` | wrapped |
+| `bline/following/HolonomicRateLimiter.hpp` | `bline.following.holonomic_rate_limit` | wrapped |
+| `bline/following/TankRateLimiter.hpp` | `bline.following.TankRateLimiter` | wrapped |
 | `bline/Alerts.hpp` | `bline.clear_alerts`, `bline.ALERT_GROUP` | hand-bound |
-| `bline/FollowPath.hpp` | `bline.FollowPath` | **ported to Python** |
-| `bline/BLineCommands.hpp` | `bline.bline_commands` | **ported to Python** |
+| `bline/commands/FollowPathV2.hpp` | `bline.FollowPath` | **adapter in Python** |
+| `bline/commands/BLineCommandsV2.hpp` | `bline.bline_commands` | **ported to Python** |
 
-### Commands v2: ported, not wrapped
+### Commands v2: adapted, not wrapped
 
-`FollowPath` and `BLineCommands` are the only two pieces that are Python source
-rather than bindings, and the reason is not about BLine.
+The two command-framework pieces are Python source rather than bindings, and
+the reason is not about BLine.
 
-Both are built on `wpi::cmd` — `FollowPath` *is* a `wpi::cmd::Command`, and every
-`BLineCommands` factory takes and returns `wpi::cmd::CommandPtr`. Wrapping them
-would mean compiling against `<wpi/commands2/...>` and linking the commandsv2
-shared library. RobotPy's commands2 is
+Both are built on `wpi::cmd` — `FollowPathV2` *is* a `wpi::cmd::Command`, and
+every `BLineCommandsV2` factory takes and returns `wpi::cmd::CommandPtr`.
+Wrapping them would mean compiling against `<wpi/commands2/...>` and linking the
+commandsv2 shared library. RobotPy's commands2 is
 [robotpy-commands-v2](https://pypi.org/project/robotpy-commands-v2/), which is a
 **pure-Python** implementation — its wheel is `py3-none-any`, it contains no
 extension module, and there is no `robotpy-native-commandsv2` package. So there
@@ -42,31 +49,49 @@ is no C++ commands runtime to compile or link against, and no shared pybind11
 type registry that would let a C++ `CommandPtr` and a Python `commands2.Command`
 be the same object.
 
-So the tracking loop is ported instead, in
-[`bline/followpath.py`](bline/followpath.py). Everything it operates on still
-comes from the extension module: the path model, the resolved constraints, and
-`ChassisRateLimiter` are all the C++ code, and only the loop around them is
-Python. `bline.FollowPath` is an ordinary `commands2.Command` and composes with
-everything else in commands2.
+#### Why this is now a hundred lines instead of a thousand
 
-#### How the port is trusted
+Upstream's alpha-7 rearchitecture split the tracking engine away from the
+command frameworks. Everything that decides motion lives in
+`bline::following::FollowerSession`, which the C++ line and the Java line both
+drive, and which this package wraps directly. The Commands v2 classes on top of
+it are adapters: they own a scheduler-facing event queue and forward
+`initialize` / `execute` / `isFinished` / `end`.
 
-Not by inspection. The Java suite records every per-tick intermediate of four
-scripted runs into `src/test/resources/parity/followpath-*.trace`, and
-[`tests/test_followpath_trace.py`](tests/test_followpath_trace.py) replays the
-identical inputs through the Python command and asserts the identical numbers,
-to the same `1e-12` tolerance the Catch2 harness uses — 271 ticks, 19 recorded
-fields each, plus the three output speeds and the finished flag. The four
-scenarios cover a straight run, a run bowing off the line through a full
-cross-track sign change, t_ratio-based handoffs, and the rich case with
-waypoints expanded into halves, a profiled rotation target, a non-profiled one,
-an event trigger and ranged constraints.
+That is what [`bline/followpath.py`](bline/followpath.py) is — about a hundred
+lines over the wrapped engine. The previous season's bindings had to
+re-implement the whole 1,400-line tracking loop in Python and keep it honest
+against the golden traces by hand. **The loop is now shared, so the traces pin
+one implementation rather than three.**
+
+#### How the bindings are trusted
+
+Not by inspection. The Java suite records every per-tick intermediate of eight
+scripted runs into `src/test/resources/parity/followpath-*.trace`;
+`src/test/native/cpp/FollowPathTraceTest.cpp` replays them through the C++ line
+and [`tests/test_followpath_trace.py`](tests/test_followpath_trace.py) replays
+the identical inputs through this one, to the same `1e-12` tolerance — 20
+recorded fields per tick plus the three output speeds, the finished flag and
+the running event count.
+
+Since the engine is no longer duplicated, what the Python traces pin is the
+*binding*: that a path loaded through `json_path_codec`, project defaults set
+through `Path`, a `FollowerSession.Config` built from Python callables and a
+Python event sink all carry the same values across the boundary that the C++
+harness hands the engine directly. A caster that rounded a double, dropped an
+optional or reordered a `Config` field shows up there and nowhere else.
+
+The eight scenarios cover a straight run, a run bowing off the line through a
+full cross-track sign change, progress-based handoffs, the rich case with
+waypoints expanded into halves plus a profiled rotation target, a non-profiled
+one, an event trigger and ranged constraints, then tank forward, tank backward,
+tank with rotation and events, and mecanum.
 
 The pose sequence in a trace is prescribed rather than simulated, so every tick
 is an independent comparison at identical inputs and a divergence cannot compound
 into later ticks.
 
-One thing the port does not share with the other lines, deliberately:
+One thing the adapter does not share with the other lines, deliberately:
 
 - **Registering a command as an event trigger is simpler.** The C++ line has to
   park the `CommandPtr` for the life of the process and schedule by raw pointer;
@@ -86,7 +111,7 @@ straight into existing robot code.
 
 ```python
 import bline
-from bline import bline_field, flipping_util, json_utils
+from bline import bline_field, flipping_util, json_path_codec
 from wpimath import Pose2d, Rotation2d
 
 # Global defaults are process-wide in every line of this library. Set them once
@@ -114,14 +139,15 @@ path = bline.Path(
 )
 
 # Or load one the path editor wrote. The constructor appends ".json"; pass the
-# full file name to json_utils.load_path instead.
+# full file name to json_path_codec.load_path instead.
 path = bline.Path("myPath")
-path = json_utils.load_path(autos_dir, "myPath.json")
+path = json_path_codec.load_path(autos_dir, "myPath.json")
 
 # Flipping uses rotational symmetry whatever flipping_util is set to; set the
 # symmetry type when the season's field is mirrored and you intend to mirror.
-if is_red_alliance():
-    path.flip()
+# set_flipped is latched: asking for a state the path is already in does
+# nothing, so this is safe to call every cycle.
+path.set_flipped(is_red_alliance())
 
 bline_field.draw_path(field, "Leave", path)
 ```
@@ -138,9 +164,11 @@ from wpimath import PIDController
 
 builder = bline.FollowPath.Builder(
     drive,                                          # the subsystem to require
-    lambda: drive.get_pose(),
-    lambda: drive.get_robot_relative_speeds(),
-    lambda speeds: drive.drive_robot_relative(speeds),
+    bline.following.DriveType.SWERVE,               # SWERVE, TANK or MECANUM
+    drive.get_pose,
+    drive.reset_pose,
+    drive.get_robot_relative_speeds,
+    drive.drive_robot_relative,
     PIDController(5.0, 0.0, 0.0),                   # translation
     PIDController(3.0, 0.0, 0.0),                   # rotation
     PIDController(2.0, 0.0, 0.0),                   # cross-track
@@ -151,8 +179,9 @@ auto_command = builder.build(bline.Path("myPath"))
 ```
 
 Event triggers are registered once, by the `lib_key` the path element carries.
-Either a callable, which runs inline from `execute()` and so must be quick, or a
-command, which is scheduled:
+Either a callable or a command, which is scheduled. Both run from the scheduler
+on the cycle after the trigger is reached, never from inside `execute()`, so an
+action is free to schedule or cancel commands — the path command included:
 
 ```python
 bline.FollowPath.register_event_trigger("raise-elevator", elevator.raise_)
@@ -189,18 +218,28 @@ Names are `snake_case` and enum values are `CAPS_CASE`, matching RobotPy's own
 2027 bindings: `FlipFieldPosition` is `flip_field_position`,
 `FieldSymmetry::kRotational` is `FieldSymmetry.ROTATIONAL`.
 
-The four C++ namespaces of free functions become submodules rather than a flat
-pile of names, so `chassis_rate_limiter.limit` says what it limits:
+The C++ namespaces become submodules rather than a flat pile of names, and
+both `import bline.following` and `from bline.following import ...` work:
 
 | C++ | Python |
 |---|---|
-| `bline::ChassisRateLimiter::Limit` | `bline.chassis_rate_limiter.limit` |
-| `bline::FlippingUtil::FlipFieldPose` | `bline.flipping_util.flip_field_pose` |
-| `bline::JsonUtils::LoadPath` | `bline.json_utils.load_path` |
-| `bline::BLineField::DrawPath` | `bline.bline_field.draw_path` |
+| `bline::field::FlippingUtil::FlipFieldPose` | `bline.flipping_util.flip_field_pose` |
+| `bline::path::JsonPathCodec::LoadPath` | `bline.json_path_codec.load_path` |
+| `bline::field::BLineField::DrawPath` | `bline.bline_field.draw_path` |
+| `bline::following::FollowerSession` | `bline.following.FollowerSession` |
+| `bline::following::TankRateLimiter::Limit` | `bline.following.TankRateLimiter.limit` |
+| `bline::following::HolonomicRateLimiter::Limit` | `bline.following.holonomic_rate_limit` |
 
-Everything in namespace `bline` itself — `Path`, the four element types, the
-constraint types — sits at the top of the package.
+Everything in namespace `bline::path` — `Path`, the four element types, the
+constraint types, `PreparedPath`, `HandoffMode`, `DriveDirection` — sits at
+the top of the package.
+
+That last row is the one place a Python name is not the C++ name
+transliterated. `HolonomicRateLimiter` is a *namespace* of free functions in C++
+while `TankRateLimiter` beside it is a class, and a bare `following.limit` would
+not say which drivetrain model it limits. (`following.holonomic_rate_limiter` as
+a submodule would read better still, but pybind11-stubgen rejects a dotted
+subpackage name.)
 
 A few specific mappings worth knowing:
 
@@ -225,7 +264,7 @@ A few specific mappings worth knowing:
   `get_start_pose()` raises.
 - **`std::filesystem::path` accepts a `pathlib.Path` or a string.**
 - **`wpi::util::json` accepts an already-parsed Python object**, so
-  `json_utils.load_path(json.loads(text), globals)` works alongside
+  `json_path_codec.load_path(json.loads(text), globals)` works alongside
   `load_path_from_json_string(text, globals)`.
 - **Process-global state is still process-global.** The default global
   constraints, `FlippingUtil`'s symmetry and field size, and `BLineField`'s

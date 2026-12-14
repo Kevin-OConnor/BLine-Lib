@@ -1,0 +1,127 @@
+---
+
+# The engine. Everything under bline::following becomes a `following`
+# submodule, mirroring the C++ namespace, so `bline.following.FollowerSession`
+# reads the same way `bline::following::FollowerSession` does.
+defaults:
+  subpackage: following
+
+extra_includes:
+- format
+- optional
+- vector
+# std::optional<std::function<...>> below needs both casters in this
+# translation unit. Without them pybind11 finds no caster, falls back to the
+# mangled C++ type in the docstring signature, and stub generation fails on it.
+- pybind11/functional.h
+- pybind11/stl.h
+
+classes:
+  bline::following::FollowerSession:
+    enums:
+      RotationOverrideBehavior:
+    methods:
+      FollowerSession:
+      WithPoseReset:
+      WithTankDriveDirection:
+      WithShouldFlip:
+      WithShouldMirror:
+      Initialize:
+      Execute:
+      IsFinished:
+      End:
+      GetCurrentTranslationElementIndex:
+      GetCurrentRotationElementIndex:
+      GetRemainingPathDistanceMeters:
+      RedAlliance:
+      OverrideRotation:
+      ClearRotationOverride:
+
+      # All five of these take a std::function whose empty state is meaningful:
+      # the header documents it as "restores the default". Python spells that
+      # None, and pybind11's functional caster will not convert None to an
+      # empty std::function -- it rejects the call outright. So they are
+      # hand-bound below over std::optional, which both accepts None and
+      # advertises `| None` in the generated stubs.
+      SetTimestampSupplier:
+        ignore: true
+      SetPoseLoggingConsumer:
+        ignore: true
+      SetTranslationListLoggingConsumer:
+        ignore: true
+      SetDoubleLoggingConsumer:
+        ignore: true
+      SetBooleanLoggingConsumer:
+        ignore: true
+    inline_code: |
+      #define BLINE_OPTIONAL_SETTER(pyname, setter, ...)                      \
+        .def_static(                                                          \
+            pyname,                                                           \
+            [](std::optional<std::function<__VA_ARGS__>> fn) {                \
+              bline::following::FollowerSession::setter(                      \
+                  fn ? std::move(*fn) : std::function<__VA_ARGS__>{});        \
+            },                                                                \
+            py::arg("value").none(true))
+
+      BLINE_OPTIONAL_SETTER("set_timestamp_supplier", SetTimestampSupplier,
+                            double())
+      BLINE_OPTIONAL_SETTER("set_pose_logging_consumer", SetPoseLoggingConsumer,
+                            void(std::string_view, const wpi::math::Pose2d &))
+      BLINE_OPTIONAL_SETTER("set_translation_list_logging_consumer",
+                            SetTranslationListLoggingConsumer,
+                            void(std::string_view,
+                                 const std::vector<wpi::math::Translation2d> &))
+      BLINE_OPTIONAL_SETTER("set_double_logging_consumer",
+                            SetDoubleLoggingConsumer,
+                            void(std::string_view, double))
+      BLINE_OPTIONAL_SETTER("set_boolean_logging_consumer",
+                            SetBooleanLoggingConsumer,
+                            void(std::string_view, bool))
+
+      #undef BLINE_OPTIONAL_SETTER
+
+  # Two std::functions rather than an abstract base class, which is what makes
+  # this straightforward to supply from Python.
+  bline::following::FollowerSession::EventRun:
+    attributes:
+      enqueue:
+      cancel:
+    inline_code: |
+      .def(py::init([](std::function<void(std::string_view)> enqueue,
+                       std::function<void()> cancel) {
+             return bline::following::FollowerSession::EventRun{
+                 std::move(enqueue), std::move(cancel)};
+           }),
+           py::arg("enqueue"), py::arg("cancel"))
+
+  # An aggregate in C++, so semiwrap binds only the implicit default
+  # constructor. Robot wiring is the one place a keyword constructor really
+  # earns its keep: eight fields, five of them callables, and getting two of
+  # them the wrong way round is a bug you find on the field.
+  bline::following::FollowerSession::Config:
+    attributes:
+      driveType:
+      pose:
+      resetPose:
+      measuredVelocity:
+      output:
+      translation:
+      rotation:
+      crossTrack:
+    inline_code: |
+      .def(py::init([](bline::following::DriveType driveType,
+                       std::function<wpi::math::Pose2d()> pose,
+                       std::function<void(const wpi::math::Pose2d &)> resetPose,
+                       std::function<wpi::math::ChassisVelocities()> measuredVelocity,
+                       std::function<void(const wpi::math::ChassisVelocities &)> output,
+                       wpi::math::PIDController translation,
+                       wpi::math::PIDController rotation,
+                       wpi::math::PIDController crossTrack) {
+             return bline::following::FollowerSession::Config{
+                 driveType,  std::move(pose),   std::move(resetPose),
+                 std::move(measuredVelocity),   std::move(output),
+                 translation, rotation, crossTrack};
+           }),
+           py::arg("drive_type"), py::arg("pose"), py::arg("reset_pose"),
+           py::arg("measured_velocity"), py::arg("output"),
+           py::arg("translation"), py::arg("rotation"), py::arg("cross_track"))

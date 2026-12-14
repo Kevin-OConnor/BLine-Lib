@@ -123,29 +123,80 @@ def test_start_pose_on_an_invalid_path_raises(global_constraints):
         path.get_start_pose()
 
 
-def test_flip_is_latched_and_mirror_is_not(global_constraints):
-    def make():
-        return bline.Path(
-            [
-                bline.Waypoint(Pose2d(1.0, 1.0, Rotation2d(0.0))),
-                bline.TranslationTarget(3.0, 1.0),
-            ]
-        )
+def _coords(path):
+    """A flat list of floats: pytest.approx cannot compare nested tuples."""
+    return [v for t in path.get_translations() for v in (t.x, t.y)]
 
-    path = make()
-    original = [(t.x, t.y) for t in path.get_translations()]
+def test_set_flipped_is_latched_and_idempotent(global_constraints):
+    """Upstream replaced flip()/undo_flip() with a latched set_flipped(bool).
 
-    path.flip()
+    The point of the change is that asking for a state the path is already in
+    does nothing, so a flip policy evaluated once per execution -- which is
+    what FollowPath does -- cannot double-apply.
+    """
+    path = bline.Path(
+        [
+            bline.Waypoint(Pose2d(1.0, 1.0, Rotation2d(0.0))),
+            bline.TranslationTarget(3.0, 1.0),
+        ]
+    )
+    original = _coords(path)
+
+    path.set_flipped(True)
     assert path.is_flipped()
-    path.flip()  # latched: no further effect
-    assert [(t.x, t.y) for t in path.get_translations()] != original
-    path.undo_flip()
-    assert not path.is_flipped()
-    assert [(t.x, t.y) for t in path.get_translations()] == original
+    flipped = _coords(path)
+    assert flipped != original
 
-    path.mirror()
-    path.mirror()  # not latched: mirroring twice returns the original
-    assert [(t.x, t.y) for t in path.get_translations()] == pytest.approx(original)
+    path.set_flipped(True)  # already flipped: no further effect
+    assert _coords(path) == pytest.approx(flipped)
+
+    path.set_flipped(False)
+    assert not path.is_flipped()
+    assert _coords(path) == pytest.approx(original)
+
+    path.set_flipped(False)  # already unflipped: still no effect
+    assert _coords(path) == pytest.approx(original)
+
+
+def test_set_mirrored_is_latched_and_idempotent(global_constraints):
+    """Mirroring is latched too now; it used to be a bare toggle."""
+    path = bline.Path(
+        [
+            bline.Waypoint(Pose2d(1.0, 1.0, Rotation2d(0.0))),
+            bline.TranslationTarget(3.0, 1.0),
+        ]
+    )
+    original = _coords(path)
+
+    path.set_mirrored(True)
+    assert path.is_mirrored()
+    mirrored = _coords(path)
+    assert mirrored != original
+
+    path.set_mirrored(True)
+    assert _coords(path) == pytest.approx(mirrored)
+
+    path.set_mirrored(False)
+    assert not path.is_mirrored()
+    assert _coords(path) == pytest.approx(original)
+
+
+def test_flip_and_mirror_compose_and_unwind_independently(global_constraints):
+    path = bline.Path(
+        [
+            bline.Waypoint(Pose2d(1.0, 1.0, Rotation2d(0.0))),
+            bline.TranslationTarget(3.0, 1.0),
+        ]
+    )
+    original = _coords(path)
+
+    path.set_flipped(True)
+    path.set_mirrored(True)
+    assert path.is_flipped() and path.is_mirrored()
+
+    path.set_mirrored(False)
+    path.set_flipped(False)
+    assert _coords(path) == pytest.approx(original)
 
 
 def test_path_constraints_setters_chain_on_the_same_object():

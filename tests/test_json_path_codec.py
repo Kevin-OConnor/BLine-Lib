@@ -9,11 +9,11 @@ import json
 import pytest
 
 import bline
-from bline import json_utils
+from bline import json_path_codec
 
 
 def test_fallback_global_constraints_are_the_documented_values():
-    fallback = json_utils.fallback_global_constraints()
+    fallback = json_path_codec.fallback_global_constraints()
     assert fallback.max_velocity_meters_per_sec == pytest.approx(4.5)
     assert fallback.max_acceleration_meters_per_sec2 == pytest.approx(7.0)
     assert fallback.intermediate_handoff_radius_meters == pytest.approx(0.2)
@@ -21,7 +21,7 @@ def test_fallback_global_constraints_are_the_documented_values():
 
 def test_load_global_constraints_from_a_config_document(parity_autos_dir):
     """std::filesystem::path parameters accept a pathlib.Path."""
-    constraints = json_utils.load_global_constraints(parity_autos_dir)
+    constraints = json_path_codec.load_global_constraints(parity_autos_dir)
     assert constraints.max_velocity_meters_per_sec == pytest.approx(4.8)
     assert constraints.max_acceleration_meters_per_sec2 == pytest.approx(6.4)
     assert constraints.end_rotation_tolerance_deg == pytest.approx(2.25)
@@ -29,12 +29,12 @@ def test_load_global_constraints_from_a_config_document(parity_autos_dir):
 
 
 def test_load_global_constraints_accepts_a_string_path(parity_autos_dir):
-    constraints = json_utils.load_global_constraints(str(parity_autos_dir))
+    constraints = json_path_codec.load_global_constraints(str(parity_autos_dir))
     assert constraints.max_velocity_meters_per_sec == pytest.approx(4.8)
 
 
 def test_load_path_from_the_behavior_parity_fixture(parity_autos_dir):
-    path = json_utils.load_path(parity_autos_dir, "behavior-parity.json")
+    path = json_path_codec.load_path(parity_autos_dir, "behavior-parity.json")
 
     assert path.is_valid()
     names = [bline.path_element_type_name(e) for e in path]
@@ -56,9 +56,9 @@ def test_load_path_from_the_behavior_parity_fixture(parity_autos_dir):
 
 
 def test_path_constructor_appends_the_json_extension_for_you(parity_autos_dir):
-    """Path(autosDir, name) takes a bare name; JsonUtils.load_path takes the file."""
+    """Path(autosDir, name) takes a bare name; JsonPathCodec.load_path takes the file."""
     from_constructor = bline.Path(parity_autos_dir, "behavior-parity")
-    from_loader = json_utils.load_path(parity_autos_dir, "behavior-parity.json")
+    from_loader = json_path_codec.load_path(parity_autos_dir, "behavior-parity.json")
     assert from_constructor.get_translations() == from_loader.get_translations()
 
 
@@ -66,7 +66,7 @@ def test_load_path_reads_ranged_constraints(global_constraints, trace_paths_dir)
     # The trace fixtures ship paths without a config.json beside them, so the
     # globals come from the caller rather than from disk.
     document = (trace_paths_dir / "straight.json").read_text()
-    path = json_utils.load_path_from_json_string(document, global_constraints)
+    path = json_path_codec.load_path_from_json_string(document, global_constraints)
 
     assert path.is_valid()
     assert [(t.x, t.y) for t in path.get_translations()] == [
@@ -84,7 +84,7 @@ def test_load_path_reads_ranged_constraints(global_constraints, trace_paths_dir)
 
 def test_load_path_from_a_json_string(global_constraints, trace_paths_dir):
     document = (trace_paths_dir / "straight.json").read_text()
-    path = json_utils.load_path_from_json_string(document, global_constraints)
+    path = json_path_codec.load_path_from_json_string(document, global_constraints)
 
     assert path.is_valid()
     assert len(path.get_translations()) == 3
@@ -95,7 +95,7 @@ def test_load_path_from_an_already_parsed_document(
 ):
     """The wpi::util::json type caster: a Python dict goes straight in."""
     document = json.loads((trace_paths_dir / "straight.json").read_text())
-    path = json_utils.load_path(document, global_constraints)
+    path = json_path_codec.load_path(document, global_constraints)
 
     assert path.is_valid()
     assert len(path.get_translations()) == 3
@@ -105,7 +105,7 @@ def test_parse_path_components_separates_parsing_from_construction(
     global_constraints, trace_paths_dir
 ):
     document = json.loads((trace_paths_dir / "straight.json").read_text())
-    components = json_utils.parse_path_components(document, global_constraints)
+    components = json_path_codec.parse_path_components(document, global_constraints)
 
     assert len(components.elements) == 3
     assert all(isinstance(e, bline.TranslationTarget) for e in components.elements)
@@ -115,15 +115,15 @@ def test_parse_path_components_separates_parsing_from_construction(
 
 def test_parse_default_global_constraints_from_a_document(parity_autos_dir):
     document = json.loads((parity_autos_dir / "config.json").read_text())
-    constraints = json_utils.parse_default_global_constraints(document)
+    constraints = json_path_codec.parse_default_global_constraints(document)
     assert constraints.max_velocity_meters_per_sec == pytest.approx(4.8)
 
 
 def test_missing_file_raises_runtime_error(parity_autos_dir):
     with pytest.raises(RuntimeError):
-        json_utils.load_path(parity_autos_dir, "there-is-no-such-path.json")
+        json_path_codec.load_path(parity_autos_dir, "there-is-no-such-path.json")
 
 
 def test_project_root_is_the_autos_directory_of_the_deploy_directory():
-    root = json_utils.project_root()
+    root = json_path_codec.project_root()
     assert root.name == "autos"

@@ -58,6 +58,22 @@ before updating older BLine code.
 
 WPILib 2026 projects should continue using the [stable installation](https://github.com/edanliahovetsky/BLine-Lib/tree/main#installation).
 
+### C++ and Python
+
+This branch also carries a C++ line and a RobotPy package, both built from the
+same vendordep and held to the same golden traces as the Java line.
+
+For **C++**, the vendordep above installs the native library alongside the Java
+one; include `<bline/BLine.hpp>` and use namespaces `bline::path`,
+`bline::field`, `bline::following` and `bline::commands`. Only Commands v2 has a
+C++ adapter, because WPILib ships no C++ Commands v3.
+
+For **Python**, `pip install robotpy-bline`. The package wraps the C++ library
+with [semiwrap](https://github.com/robotpy/semiwrap); the two command-framework
+classes are Python source, because RobotPy's commands2 is pure Python with no
+C++ library to link against. See **[README-python.md](README-python.md)** for
+the API mapping and build instructions.
+
 ## Quick Start
 
 ```java

@@ -1,0 +1,55 @@
+---
+
+extra_includes:
+- pybind11/stl/filesystem.h
+
+classes:
+  bline::path::PreparedPath:
+    methods:
+      Create:
+        overloads:
+          const Path&, std::optional<bool>, std::optional<bool>:
+      ValidationError:
+      GetAuthoredStart:
+      GetDirection:
+      GetElements:
+      GetDefaults:
+      GetHandoffMode:
+      GetTranslationTolerance:
+      GetRotationToleranceDegrees:
+      IsRollingEnd:
+      GetTankFinalHeading:
+  bline::path::PreparedPath::AuthoredStart:
+    attributes:
+      translation:
+      rotation:
+    methods:
+      Pose:
+      operator==:
+  bline::path::PreparedPath::Defaults:
+    attributes:
+      maxVelocityMetersPerSec:
+      maxAccelerationMetersPerSec2:
+      maxVelocityDegPerSec:
+      maxAccelerationDegPerSec2:
+    methods:
+      operator==:
+  bline::path::PreparedPath::TranslationLimits:
+    attributes:
+      maxVelocityMetersPerSec:
+      maxAccelerationMetersPerSec2:
+      minVelocityMetersPerSec:
+    methods:
+      operator==:
+  bline::path::PreparedPath::RotationLimits:
+    attributes:
+      maxVelocityDegPerSec:
+      maxAccelerationDegPerSec2:
+      minVelocityDegPerSec:
+    methods:
+      RotationLimits:
+        overloads:
+          "":
+          double, double:
+          double, double, double:
+      operator==:

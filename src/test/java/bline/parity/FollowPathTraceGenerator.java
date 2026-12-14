@@ -107,8 +107,13 @@ public final class FollowPathTraceGenerator {
             DriveDirection.FORWARD, poseScript(0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 60));
         write("straight-cross-track", STRAIGHT_PATH, HandoffMode.RADIUS, DriveType.SWERVE,
             DriveDirection.FORWARD, offsetPoseScript(0.0, 4.0, 0.18, 0.0, 60));
+        // PROGRESS measures the handoff by projection along the segment; RADIUS
+        // measures Euclidean distance to the target. For a robot tracking
+        // *exactly* along a straight segment those are the same point, so an
+        // on-line run records an identical trace under either mode and pins
+        // nothing. The two only separate off the line, hence the offset script.
         write("straight-tratio-handoffs", STRAIGHT_PATH, HandoffMode.PROGRESS, DriveType.SWERVE,
-            DriveDirection.FORWARD, poseScript(0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 60));
+            DriveDirection.FORWARD, offsetPoseScript(0.0, 4.0, 0.22, 0.0, 60));
         write("behavior-parity-rotation-and-events", BEHAVIOR_PARITY_PATH, HandoffMode.RADIUS,
             DriveType.SWERVE, DriveDirection.FORWARD, waypointWalkScript());
 

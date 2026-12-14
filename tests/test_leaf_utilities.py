@@ -1,4 +1,4 @@
-"""FlippingUtil and ChassisRateLimiter through the Python bindings.
+"""FlippingUtil and the holonomic rate limiter through the Python bindings.
 
 These are the two leaf utilities: no file I/O, no global path state, so they are
 where the binding's handling of geometry types, spans and enums is cheapest to
@@ -10,7 +10,7 @@ import math
 import pytest
 from wpimath import ChassisVelocities, Pose2d, Rotation2d, Translation2d
 
-from bline import chassis_rate_limiter, flipping_util
+from bline import flipping_util, following
 
 
 @pytest.fixture(autouse=True)
@@ -95,7 +95,7 @@ def test_flip_field_speeds_negates_translation_under_rotational_symmetry():
 
 def test_rate_limiter_clamps_acceleration_from_a_standstill():
     """4 m/s^2 for one 20 ms tick is 0.08 m/s, whatever was asked for."""
-    limited = chassis_rate_limiter.limit(
+    limited = following.holonomic_rate_limit(
         ChassisVelocities(5.0, 0.0, 0.0),
         ChassisVelocities(0.0, 0.0, 0.0),
         0.02,
@@ -109,7 +109,7 @@ def test_rate_limiter_clamps_acceleration_from_a_standstill():
 
 
 def test_rate_limiter_applies_velocity_limits_only_when_dt_is_not_positive():
-    limited = chassis_rate_limiter.limit(
+    limited = following.holonomic_rate_limit(
         ChassisVelocities(9.0, 0.0, 0.0),
         ChassisVelocities(0.0, 0.0, 0.0),
         0.0,
@@ -124,7 +124,7 @@ def test_rate_limiter_applies_velocity_limits_only_when_dt_is_not_positive():
 def test_rate_limiter_rejects_a_negative_acceleration_limit():
     """std::invalid_argument arrives in Python as ValueError."""
     with pytest.raises(ValueError):
-        chassis_rate_limiter.limit(
+        following.holonomic_rate_limit(
             ChassisVelocities(1.0, 0.0, 0.0),
             ChassisVelocities(0.0, 0.0, 0.0),
             0.02,

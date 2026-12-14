@@ -1,9 +1,14 @@
 """FollowPath's command surface and its process-wide configuration.
 
 The numbers are pinned by the golden traces in test_followpath_trace.py. What is
-checked here is everything around them: the Builder's options, the event trigger
-registry, the rotation override, and the behavior on a path that fails
-validation.
+checked here is everything around them: the Builder's wiring, the event trigger
+registry and its scheduler pump, the rotation override, the logging hooks, and
+the behavior on a path that fails validation.
+
+Since the alpha-7 re-port this module is a thin adapter over the wrapped
+``FollowerSession``, so these tests deliberately stay on the *adapter's* seams.
+Anything about how motion is computed belongs to the traces, which pin the one
+shared C++ implementation rather than a second Python one.
 """
 
 import commands2
@@ -12,6 +17,7 @@ from wpimath import ChassisVelocities, PIDController, Pose2d, Rotation2d
 
 import bline
 from bline import FollowPath, RotationOverrideBehavior
+from bline.following import DriveType
 
 
 class Robot:
@@ -28,10 +34,14 @@ class Robot:
         self.commands = []
         self.reset_to = None
 
-    def build_builder(self, subsystem=None) -> FollowPath.Builder:
+    def build_builder(
+        self, subsystem=None, drive_type=DriveType.SWERVE
+    ) -> FollowPath.Builder:
         return FollowPath.Builder(
             subsystem,
+            drive_type,
             lambda: self.pose,
+            self._reset,
             lambda: self.measured,
             self._accept,
             PIDController(5.0, 0.0, 0.0),
@@ -43,25 +53,27 @@ class Robot:
         self.commanded = speeds
         self.commands.append(speeds)
 
+    def _reset(self, pose: Pose2d) -> None:
+        self.reset_to = pose
+        self.pose = pose
+
 
 @pytest.fixture(autouse=True)
 def _reset_process_state():
     """Everything FollowPath configures is a process-global, in every line."""
-    FollowPath.clear_event_triggers()
-    FollowPath.clear_rotation_override()
-    FollowPath.set_timestamp_supplier(None)
-    FollowPath.set_double_logging_consumer(None)
-    FollowPath.set_boolean_logging_consumer(None)
-    FollowPath.set_pose_logging_consumer(None)
-    FollowPath.set_translation_list_logging_consumer(None)
+
+    def clear():
+        FollowPath.clear_event_triggers()
+        FollowPath.clear_rotation_override()
+        FollowPath.set_timestamp_supplier(None)
+        FollowPath.set_double_logging_consumer(None)
+        FollowPath.set_boolean_logging_consumer(None)
+        FollowPath.set_pose_logging_consumer(None)
+        FollowPath.set_translation_list_logging_consumer(None)
+
+    clear()
     yield
-    FollowPath.clear_event_triggers()
-    FollowPath.clear_rotation_override()
-    FollowPath.set_timestamp_supplier(None)
-    FollowPath.set_double_logging_consumer(None)
-    FollowPath.set_boolean_logging_consumer(None)
-    FollowPath.set_pose_logging_consumer(None)
-    FollowPath.set_translation_list_logging_consumer(None)
+    clear()
 
 
 @pytest.fixture
@@ -87,6 +99,11 @@ def straight_path(global_constraints):
     )
 
 
+# ---------------------------------------------------------------------------
+# Command surface
+# ---------------------------------------------------------------------------
+
+
 def test_it_is_a_commands2_command(straight_path):
     command = Robot().build_builder().build(straight_path)
     assert isinstance(command, commands2.Command)
@@ -105,21 +122,49 @@ def test_a_builder_with_no_subsystem_requires_nothing(straight_path):
     assert command.get_requirements() == set()
 
 
-def test_the_builder_is_reusable_and_its_settings_persist(straight_path):
+def test_the_builder_is_reusable_and_each_build_is_independent(straight_path):
+    """The builder holds the robot wiring; each build gets its own session."""
     builder = Robot().build_builder()
-    builder.with_t_ratio_based_translation_handoffs(True)
     first = builder.build(straight_path)
     second = builder.build(straight_path)
     assert first is not second
-    assert first._use_t_ratio_based_translation_handoffs
-    assert second._use_t_ratio_based_translation_handoffs
+    assert first._follower is not second._follower
 
 
-def test_the_command_holds_a_copy_of_the_path(straight_path):
-    """Flipping on initialize must not mutate the caller's path."""
+def test_the_builder_flip_policy_applies_to_later_builds(straight_path, clock):
+    """A ``with_...`` setting persists on the builder, matching the other lines."""
     robot = Robot()
     builder = robot.build_builder().with_should_flip(lambda: True)
     command = builder.build(straight_path)
+    command.initialize()
+
+    clock()
+    command.execute()
+
+    # The path runs along y=0 unflipped, so an unflipped run from the origin is
+    # pure +x. Rotating it about the field centre puts every target up-field at
+    # y=8.07, which is the one thing the robot at the origin can see: the
+    # command now has a positive lateral component.
+    assert robot.commanded.vx > 0.0
+    assert robot.commanded.vy > 0.0
+
+
+def test_an_unflipped_run_stays_on_the_authored_line(straight_path, clock):
+    """The control for the flip test above."""
+    robot = Robot()
+    command = robot.build_builder().build(straight_path)
+    command.initialize()
+
+    clock()
+    command.execute()
+    assert robot.commanded.vx > 0.0
+    assert robot.commanded.vy == pytest.approx(0.0, abs=1e-9)
+
+
+def test_initialize_does_not_mutate_the_callers_path(straight_path):
+    """Flipping on initialize must not reach back into the caller's Path."""
+    robot = Robot()
+    command = robot.build_builder().with_should_flip(lambda: True).build(straight_path)
 
     before = [(t.x, t.y) for t in straight_path.get_translations()]
     command.initialize()
@@ -127,32 +172,22 @@ def test_the_command_holds_a_copy_of_the_path(straight_path):
     assert not straight_path.is_flipped()
 
 
-def test_initialize_flips_and_mirrors_when_asked(straight_path):
-    robot = Robot()
-    command = robot.build_builder().with_should_flip(lambda: True).build(straight_path)
-    command.initialize()
-    assert command._path.is_flipped()
-
-    mirrored = robot.build_builder().with_should_mirror(lambda: True).build(straight_path)
-    mirrored.initialize()
-    assert [(t.x, t.y) for t in mirrored._path.get_translations()] != [
-        (t.x, t.y) for t in straight_path.get_translations()
-    ]
-
-
 def test_pose_reset_receives_the_start_pose(straight_path):
     robot = Robot(x=9.0, y=9.0, degrees=30.0)
-    command = (
-        robot.build_builder()
-        .with_pose_reset(lambda pose: setattr(robot, "reset_to", pose))
-        .build(straight_path)
-    )
+    command = robot.build_builder().build(straight_path).with_pose_reset()
     command.initialize()
 
     assert robot.reset_to is not None
     assert (robot.reset_to.x, robot.reset_to.y) == (0.0, 0.0)
     # No rotation target in this path, so the fallback is the robot's own heading.
     assert robot.reset_to.rotation().degrees() == pytest.approx(30.0)
+
+
+def test_without_pose_reset_the_robot_is_left_where_it_is(straight_path):
+    robot = Robot(x=9.0, y=9.0, degrees=30.0)
+    command = robot.build_builder().build(straight_path)
+    command.initialize()
+    assert robot.reset_to is None
 
 
 def test_execute_drives_along_the_path(straight_path, clock):
@@ -197,9 +232,8 @@ def test_translation_targets_hand_off_as_the_robot_advances(straight_path, clock
     command.execute()
     assert command.get_current_translation_element_index() == 1
 
-    # Handoffs are distance-based unless t_ratio handoffs are turned on, so the
-    # robot has to actually pass within the 0.2 m default radius of a target for
-    # its cursor to advance. Jumping straight past one would not do it.
+    # The default handoff mode is radius-based, so the robot has to actually
+    # pass within the 0.2 m radius of a target for its cursor to advance.
     robot.pose = Pose2d(1.95, 0.0, Rotation2d(0.0))
     clock()
     command.execute()
@@ -226,7 +260,7 @@ def test_it_finishes_at_the_last_target_within_tolerance(straight_path, clock):
 
 def test_an_invalid_path_does_not_raise_and_finishes_immediately(global_constraints):
     """A path that fails validation is a diagnostic, not an exception -- and
-    Execute in particular must never throw, because it runs from the scheduler."""
+    execute in particular must never throw, because it runs from the scheduler."""
     invalid = bline.Path([bline.RotationTarget(Rotation2d(0.0), 0.0)])
     assert not invalid.is_valid()
 
@@ -239,17 +273,71 @@ def test_an_invalid_path_does_not_raise_and_finishes_immediately(global_constrai
     assert robot.commanded.vx == 0.0
 
 
-def test_an_empty_path_raises_on_initialize(global_constraints):
+def test_an_empty_path_is_invalid_and_finishes_immediately(global_constraints):
     empty = bline.Path([])
+    assert not empty.is_valid()
+
     command = Robot().build_builder().build(empty)
-    if empty.is_valid():
-        with pytest.raises(RuntimeError):
-            command.initialize()
+    command.initialize()
+    command.execute()
+    assert command.is_finished()
+
+
+# ---------------------------------------------------------------------------
+# Drive types
+# ---------------------------------------------------------------------------
+
+
+def test_a_tank_drive_commands_no_lateral_velocity(straight_path, clock):
+    """Tank has no vy to give, whatever the guidance asks for."""
+    robot = Robot(y=0.5)
+    command = robot.build_builder(drive_type=DriveType.TANK).build(straight_path)
+    command.initialize()
+
+    clock()
+    command.execute()
+    assert robot.commanded.vy == pytest.approx(0.0)
+
+
+def test_the_tank_direction_can_be_overridden_per_command(straight_path, clock):
+    robot = Robot()
+    command = (
+        robot.build_builder(drive_type=DriveType.TANK)
+        .build(straight_path)
+        .with_tank_drive_direction(bline.DriveDirection.BACKWARD)
+    )
+    command.initialize()
+
+    clock()
+    command.execute()
+    # Driving backward along a forward path means a non-positive forward speed.
+    assert robot.commanded.vx <= 0.0
 
 
 # ---------------------------------------------------------------------------
 # Event triggers
 # ---------------------------------------------------------------------------
+
+
+def _event_path():
+    return bline.Path(
+        [
+            bline.TranslationTarget(0.0, 0.0),
+            bline.EventTrigger(0.5, "shoot"),
+            bline.TranslationTarget(4.0, 0.0),
+        ]
+    )
+
+
+def _pump():
+    """Run one scheduler cycle's worth of event dispatch.
+
+    The pump is a Subsystem, so in a robot program the scheduler calls this.
+    Driving the command by hand means calling it by hand.
+    """
+    from bline import followpath
+
+    followpath._events.dispatch()
 
 
 def test_a_registered_callable_fires_when_its_t_ratio_is_reached(
@@ -258,31 +346,66 @@ def test_a_registered_callable_fires_when_its_t_ratio_is_reached(
     fired = []
     FollowPath.register_event_trigger("shoot", lambda: fired.append(1))
 
-    path = bline.Path(
-        [
-            bline.TranslationTarget(0.0, 0.0),
-            bline.EventTrigger(0.5, "shoot"),
-            bline.TranslationTarget(4.0, 0.0),
-        ]
-    )
     robot = Robot()
-    command = robot.build_builder().build(path)
+    command = robot.build_builder().build(_event_path())
     command.initialize()
 
     clock()
     command.execute()
+    _pump()
     assert fired == []
 
     # Past the halfway point of the 0 -> 4 segment.
     robot.pose = Pose2d(2.5, 0.0, Rotation2d(0.0))
     clock()
     command.execute()
+    _pump()
     assert fired == [1]
 
     # Fires once, not once per tick.
     clock()
     command.execute()
+    _pump()
     assert fired == [1]
+
+
+def test_events_dispatch_outside_the_tracking_loop(global_constraints, clock):
+    """The queue is drained by the pump, not by execute.
+
+    This is what lets an action schedule or cancel commands -- the path command
+    included -- without re-entering the follower.
+    """
+    fired = []
+    FollowPath.register_event_trigger("shoot", lambda: fired.append(1))
+
+    robot = Robot()
+    command = robot.build_builder().build(_event_path())
+    command.initialize()
+
+    robot.pose = Pose2d(2.5, 0.0, Rotation2d(0.0))
+    clock()
+    command.execute()
+    assert fired == []  # queued, not yet run
+
+    _pump()
+    assert fired == [1]
+
+
+def test_ending_a_run_drops_its_queued_events(global_constraints, clock):
+    fired = []
+    FollowPath.register_event_trigger("shoot", lambda: fired.append(1))
+
+    robot = Robot()
+    command = robot.build_builder().build(_event_path())
+    command.initialize()
+
+    robot.pose = Pose2d(2.5, 0.0, Rotation2d(0.0))
+    clock()
+    command.execute()
+    command.end(True)
+
+    _pump()
+    assert fired == []
 
 
 def test_a_registered_command_is_scheduled(global_constraints, clock):
@@ -303,20 +426,14 @@ def test_a_registered_command_is_scheduled(global_constraints, clock):
 
     FollowPath.register_event_trigger("shoot", Marker())
 
-    path = bline.Path(
-        [
-            bline.TranslationTarget(0.0, 0.0),
-            bline.EventTrigger(0.5, "shoot"),
-            bline.TranslationTarget(4.0, 0.0),
-        ]
-    )
     robot = Robot()
-    command = robot.build_builder().build(path)
+    command = robot.build_builder().build(_event_path())
     command.initialize()
 
     robot.pose = Pose2d(2.5, 0.0, Rotation2d(0.0))
     clock()
     command.execute()
+    _pump()
 
     scheduler = commands2.CommandScheduler.get_instance()
     try:
@@ -326,39 +443,75 @@ def test_a_registered_command_is_scheduled(global_constraints, clock):
         scheduler.cancel_all()
 
 
-def test_an_unregistered_key_is_a_diagnostic_not_a_failure(global_constraints, clock):
-    path = bline.Path(
-        [
-            bline.TranslationTarget(0.0, 0.0),
-            bline.EventTrigger(0.5, "nobody-registered-this"),
-            bline.TranslationTarget(4.0, 0.0),
-        ]
-    )
+def test_an_unregistered_key_is_a_diagnostic_not_a_failure(
+    global_constraints, clock, caplog
+):
     robot = Robot()
-    command = robot.build_builder().build(path)
+    command = robot.build_builder().build(
+        bline.Path(
+            [
+                bline.TranslationTarget(0.0, 0.0),
+                bline.EventTrigger(0.5, "nobody-registered-this"),
+                bline.TranslationTarget(4.0, 0.0),
+            ]
+        )
+    )
     command.initialize()
 
     robot.pose = Pose2d(2.5, 0.0, Rotation2d(0.0))
     clock()
-    command.execute()  # must not raise
+    with caplog.at_level("WARNING", logger="bline.followpath"):
+        command.execute()  # must not raise
+        _pump()
 
-    assert command._fired_event_trigger_count == 1
+    assert "nobody-registered-this" in caplog.text
+
+
+def test_one_failing_action_does_not_stop_the_rest(global_constraints, clock, caplog):
+    fired = []
+    FollowPath.register_event_trigger("boom", lambda: 1 / 0)
+    FollowPath.register_event_trigger("shoot", lambda: fired.append(1))
+
+    robot = Robot()
+    command = robot.build_builder().build(
+        bline.Path(
+            [
+                bline.TranslationTarget(0.0, 0.0),
+                bline.EventTrigger(0.25, "boom"),
+                bline.EventTrigger(0.5, "shoot"),
+                bline.TranslationTarget(4.0, 0.0),
+            ]
+        )
+    )
+    command.initialize()
+
+    robot.pose = Pose2d(2.5, 0.0, Rotation2d(0.0))
+    clock()
+    with caplog.at_level("ERROR", logger="bline.followpath"):
+        command.execute()
+        _pump()
+
+    assert fired == [1]
+    assert "Event trigger failed" in caplog.text
 
 
 def test_clear_event_triggers_forgets_everything(global_constraints):
-    FollowPath.register_event_trigger("shoot", lambda: None)
-    FollowPath.clear_event_triggers()
-    from bline.followpath import _shared
+    from bline import followpath
 
-    assert _shared.event_triggers == {}
+    FollowPath.register_event_trigger("shoot", lambda: None)
+    assert followpath._events._registry != {}
+
+    FollowPath.clear_event_triggers()
+    assert followpath._events._registry == {}
 
 
 def test_an_invalid_registration_is_ignored(global_constraints):
-    FollowPath.register_event_trigger("", lambda: None)
-    FollowPath.register_event_trigger("shoot", None)
-    from bline.followpath import _shared
+    from bline import followpath
 
-    assert _shared.event_triggers == {}
+    FollowPath.register_event_trigger("", lambda: None)
+    FollowPath.register_event_trigger("   ", lambda: None)
+    FollowPath.register_event_trigger("shoot", None)
+    assert followpath._events._registry == {}
 
 
 # ---------------------------------------------------------------------------
@@ -413,7 +566,7 @@ def test_clear_rotation_override_restores_path_control(straight_path, clock):
 
 
 def test_override_rotation_rejects_a_missing_supplier():
-    with pytest.raises(ValueError):
+    with pytest.raises((ValueError, TypeError)):
         FollowPath.override_rotation(None)
 
 
@@ -450,3 +603,20 @@ def test_the_logging_hooks_receive_the_documented_keys(straight_path, clock):
     assert doubles["FollowPath/translationHandoffToIndex"] == 1.0
     assert "FollowPath/closestPoint" in poses
     assert "FollowPath/robotTranslations" in translation_lists
+
+
+def test_a_logging_hook_can_be_cleared(straight_path, clock):
+    doubles = {}
+    FollowPath.set_double_logging_consumer(doubles.__setitem__)
+    robot = Robot()
+    command = robot.build_builder().build(straight_path)
+    command.initialize()
+    clock()
+    command.execute()
+    assert doubles
+
+    FollowPath.set_double_logging_consumer(None)
+    doubles.clear()
+    clock()
+    command.execute()
+    assert doubles == {}

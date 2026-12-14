@@ -1,0 +1,20 @@
+---
+
+# A namespace of free functions in C++, where TankRateLimiter beside it is a
+# class. That asymmetry has to land somewhere, and it lands here: this binds
+# into the `following` submodule as a free function rather than getting a
+# submodule of its own.
+#
+# `subpackage: following.holonomic_rate_limiter` would read better but does not
+# work -- pybind11_stubgen rejects a dotted subpackage name ("Invalid
+# identifier") and the attribute never gets created. A bare `following.limit`
+# is the other obvious spelling and is worse: it would not say which drivetrain
+# model it limits, with `TankRateLimiter.limit` right next to it. Hence the
+# rename, which is the one place the Python API does not spell a C++ name the
+# same way: `HolonomicRateLimiter::Limit` is `following.holonomic_rate_limit`.
+defaults:
+  subpackage: following
+
+functions:
+  Limit:
+    rename: holonomic_rate_limit

@@ -1,0 +1,15 @@
+---
+
+classes:
+  bline::path::ProjectDefaults:
+    attributes:
+      constraints:
+      handoffMode:
+    methods:
+      operator==:
+    inline_code: |
+      .def(py::init([](const bline::path::DefaultGlobalConstraints &constraints,
+                       bline::path::HandoffMode handoffMode) {
+             return bline::path::ProjectDefaults{constraints, handoffMode};
+           }),
+           py::arg("constraints"), py::arg("handoff_mode"))
