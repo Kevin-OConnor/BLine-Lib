@@ -61,24 +61,25 @@ update_init = ["bline"]
 
 # Headers that are deliberately not wrapped.
 scan_headers_ignore = [
-    # Umbrella header; it only includes the others, including the two below.
+    # Umbrella header; it only includes the others.
     "bline/BLine.hpp",
 
-    # The Commands v2 surface, which cannot be wrapped. Both need
+    # The Commands v2 adapters, which cannot be wrapped. Both need
     # <wpi/commands2/...> headers and the commandsv2 shared library. RobotPy's
     # commands2 (robotpy-commands-v2) is a pure-Python implementation with no
     # C++ ABI, and there is no robotpy-native-commandsv2 package, so there is
-    # nothing to compile or link against.
+    # nothing to link against.
     #
-    # These two are therefore *ported* rather than wrapped: bline/followpath.py
-    # and bline/bline_commands.py are the Python line of them, and the port is
-    # checked against the same golden traces the C++ one is. See the "Commands
-    # v2" section of README-python.md.
-    "bline/BLineCommands.hpp",
-    "bline/FollowPath.hpp",
+    # This costs almost nothing now. Upstream split the engine away from the
+    # command frameworks, so what these adapters wrap --
+    # bline::following::FollowerSession -- is wrapped instead, and
+    # bline/followpath.py is a ~100-line commands2.Command that delegates to
+    # it. The tracking loop itself is the C++ code, shared with the C++ line
+    # and pinned by the same golden traces.
+    "bline/commands/BLineCommandsV2.hpp",
+    "bline/commands/FollowPathV2.hpp",
 
     # Implementation detail: Java's Math semantics, used internally only.
-    "bline/detail/JavaMath.hpp",
 
     # Not autowrapped: cxxheaderparser cannot parse the constrained variadic
     # `detail::RaiseAlert` template ("parse error evaluating 'template'"). That
@@ -104,8 +105,16 @@ includes = ["src/main/native/include"]
 yaml_path = "semiwrap"
 
 [tool.semiwrap.extension_modules."bline._bline".headers]
-ChassisRateLimiter = "bline/ChassisRateLimiter.hpp"
-FlippingUtil = "bline/FlippingUtil.hpp"
-Path = "bline/Path.hpp"
-JsonUtils = "bline/JsonUtils.hpp"
-BLineField = "bline/BLineField.hpp"
+# Order matters only for readability; semiwrap resolves dependencies itself.
+DriveDirection = "bline/path/DriveDirection.hpp"
+HandoffMode = "bline/path/HandoffMode.hpp"
+Path = "bline/path/Path.hpp"
+ProjectDefaults = "bline/path/ProjectDefaults.hpp"
+PreparedPath = "bline/path/PreparedPath.hpp"
+JsonPathCodec = "bline/path/JsonPathCodec.hpp"
+FlippingUtil = "bline/field/FlippingUtil.hpp"
+BLineField = "bline/field/BLineField.hpp"
+DriveType = "bline/following/DriveType.hpp"
+HolonomicRateLimiter = "bline/following/HolonomicRateLimiter.hpp"
+TankRateLimiter = "bline/following/TankRateLimiter.hpp"
+FollowerSession = "bline/following/FollowerSession.hpp"

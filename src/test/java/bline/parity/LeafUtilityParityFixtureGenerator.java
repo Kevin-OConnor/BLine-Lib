@@ -117,32 +117,7 @@ public final class LeafUtilityParityFixtureGenerator {
         {1.0, 1.0, 5.0, 0.0, 0.0, 0.0, 0.02, 4.0, 0.0, 5.0, 6.28},
     };
 
-    /** {value, min, max} triples that Math.clamp accepts. */
-    private static final double[][] CLAMP_CASES = {
-        {5.0, 0.0, 10.0},
-        {-5.0, 0.0, 10.0},
-        {15.0, 0.0, 10.0},
-        {Double.NaN, 0.0, 10.0},
-        {1.0, 2.0, 2.0},
-        {3.0, -0.0, 0.0},
-        {-0.0, -0.0, 0.0},
-        {0.0, -0.0, 0.0},
-        {Double.POSITIVE_INFINITY, 0.0, 10.0},
-        {Double.NEGATIVE_INFINITY, 0.0, 10.0},
-    };
 
-    /** {a, b} pairs for Math.min and Math.max. */
-    private static final double[][] MIN_MAX_CASES = {
-        {1.0, 2.0},
-        {2.0, 1.0},
-        {-0.0, 0.0},
-        {0.0, -0.0},
-        {-0.0, -0.0},
-        {Double.NaN, 1.0},
-        {1.0, Double.NaN},
-        {Double.POSITIVE_INFINITY, 1.0},
-        {Double.NEGATIVE_INFINITY, 1.0},
-    };
 
     private LeafUtilityParityFixtureGenerator() {}
 
@@ -168,7 +143,6 @@ public final class LeafUtilityParityFixtureGenerator {
         try {
             appendFlippingRecords(lines);
             appendRateLimiterRecords(lines);
-            appendMathRecords(lines);
         } finally {
             FlippingUtil.symmetryType = previousSymmetry;
             FlippingUtil.fieldSizeX = previousFieldSizeX;
@@ -265,23 +239,6 @@ public final class LeafUtilityParityFixtureGenerator {
         }
     }
 
-    private static void appendMathRecords(List<String> lines) {
-        lines.add("");
-        lines.add("# The java.lang.Math primitives the port had to reimplement by hand, because");
-        lines.add("# std::clamp, std::fmin and std::fmax disagree with them about NaN, signed zero");
-        lines.add("# and inverted bounds. See bline/detail/JavaMath.hpp.");
-        lines.add("# CLAMP <value> <min> <max> <out>");
-        for (double[] c : CLAMP_CASES) {
-            lines.add(record("CLAMP", null, c[0], c[1], c[2], Math.clamp(c[0], c[1], c[2])));
-        }
-        lines.add("");
-        lines.add("# MIN <a> <b> <out>");
-        lines.add("# MAX <a> <b> <out>");
-        for (double[] c : MIN_MAX_CASES) {
-            lines.add(record("MIN", null, c[0], c[1], Math.min(c[0], c[1])));
-            lines.add(record("MAX", null, c[0], c[1], Math.max(c[0], c[1])));
-        }
-    }
 
     private static String token(FlippingUtil.FieldSymmetry symmetry) {
         return switch (symmetry) {

@@ -3,11 +3,28 @@
 
 #include "TranslationGuidance.hpp"
 
+#include <algorithm>
 #include <cmath>
 
-#include "bline/detail/JavaMath.hpp"
-
 namespace bline::following {
+
+namespace {
+
+/**
+ * `Math.signum`: zero and NaN pass through, everything else becomes its sign.
+ *
+ * Not `std::copysign`, which turns zero into 1. The distinction matters here:
+ * this is applied to a controller output that can legitimately be exactly
+ * zero, and `MinimumMagnitude` then falls back to a second direction hint.
+ */
+constexpr double Signum(double value) {
+  if (value == 0.0 || value != value) {
+    return value;
+  }
+  return value > 0.0 ? 1.0 : -1.0;
+}
+
+}  // namespace
 
 void TranslationGuidance::Reset(double toleranceMeters) {
   m_distance.Reset();
@@ -25,7 +42,7 @@ TranslationGuidance::Result TranslationGuidance::Calculate(
   const double raw = -m_distance.Calculate(remaining, 0);
   // Bound the distance request before adding cross-track, so it cannot
   // overwhelm that correction.
-  const double clamped = detail::Clamp(raw, -limits.maxVelocityMetersPerSec,
+  const double clamped = std::clamp(raw, -limits.maxVelocityMetersPerSec,
                                        limits.maxVelocityMetersPerSec);
   const double speed =
       MinimumMagnitude(clamped, limits.minVelocityMetersPerSec,
@@ -58,13 +75,13 @@ double TranslationGuidance::MinimumMagnitude(double value, double minimum,
   if (!enabled || minimum <= 0) {
     return value;
   }
-  const double bounded = maximum > 0 ? detail::Min(minimum, maximum) : minimum;
+  const double bounded = maximum > 0 ? std::min(minimum, maximum) : minimum;
   if (std::abs(value) >= bounded) {
     return value;
   }
-  double sign = detail::Signum(value);
+  double sign = Signum(value);
   if (sign == 0) {
-    sign = detail::Signum(directionWhenZero);
+    sign = Signum(directionWhenZero);
   }
   return (sign == 0 ? 1.0 : sign) * bounded;
 }

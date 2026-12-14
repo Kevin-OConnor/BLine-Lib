@@ -132,8 +132,10 @@ TEST_CASE("A zero velocity delta leaves the speeds alone", "[ratelimiter]") {
 
 TEST_CASE("A zero acceleration cap pins the output to the previous speeds",
           "[ratelimiter]") {
-  // The angular half of this makes Math.clamp's bounds -0.0 and +0.0, which is
-  // the signed-zero path bline::detail::Clamp exists to get right.
+  // The angular half of this makes the clamp bounds -0.0 and +0.0. That is
+  // legal for std::clamp -- the bounds are not inverted -- and a zero cap is a
+  // legitimate "hold the previous speeds" request, so it must not be rejected
+  // along with the genuinely negative caps below.
   ChassisVelocities out = Limit(ChassisVelocities{1.0_mps, 1.0_mps, 5.0_rad_per_s},
                                 ChassisVelocities{}, 0.02, 0.0, 0.0, 5.0, 6.28);
   RequireNear(0.0, out.vx.value());
@@ -143,10 +145,11 @@ TEST_CASE("A zero acceleration cap pins the output to the previous speeds",
 
 TEST_CASE("A negative acceleration cap is rejected rather than undefined",
           "[ratelimiter]") {
-  // Math.clamp throws on inverted bounds, so this line does too instead of
-  // walking into std::clamp's undefined behavior. See CPP_PORT_PLAN.md D7:
-  // constraints are validated when a Path is built, so reaching this is a
-  // programming error, not a match-time condition.
+  // A negative cap would invert std::clamp's bounds, which is undefined
+  // behavior, so Limit checks its caps instead of walking into it. Java's
+  // Math.clamp throws on the same inputs. See CPP_PORT_PLAN.md D7: constraints
+  // are validated when a Path is built, so reaching this is a programming
+  // error, not a match-time condition.
   REQUIRE_THROWS_AS(Limit(ChassisVelocities{1.0_mps, 0.0_mps, 0.0_rad_per_s},
                           ChassisVelocities{}, 0.02, -1.0, 8.0, 5.0, 6.28),
                     std::invalid_argument);

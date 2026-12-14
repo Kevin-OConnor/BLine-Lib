@@ -3,12 +3,11 @@
 
 #include "TankController.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
 #include <wpi/math/util/MathUtil.hpp>
-
-#include "bline/detail/JavaMath.hpp"
 
 namespace bline::following {
 
@@ -47,7 +46,7 @@ TankController::Target TankController::GetTarget(
   // Scaling forward speed by heading alignment is what stops a tank from
   // driving hard along a direction it is not yet pointing in.
   const double alignment =
-      detail::Max(0.0, std::cos(AngleModulus(heading - measured)));
+      std::max(0.0, std::cos(AngleModulus(heading - measured)));
   return Target{
       magnitude * alignment * (direction == DriveDirection::kBackward ? -1 : 1),
       heading, magnitude > 1e-9, false};

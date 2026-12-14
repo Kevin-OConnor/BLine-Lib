@@ -80,9 +80,11 @@ namespace bline::following::HolonomicRateLimiter {
  * @return Velocities constrained to the specified limits. The returned speeds
  *     will not exceed the maximum velocities and the change from `lastSpeeds`
  *     will not exceed the maximum accelerations.
- * @throws std::invalid_argument if a maximum acceleration is negative or NaN,
- *     mirroring the `IllegalArgumentException` `Math.clamp` raises on the same
- *     inputs. Reachable only when `dt > 0`. Constraint values in this library are
+ * @throws std::invalid_argument if a maximum acceleration is negative, -0.0 or
+ *     NaN. Those are exactly the values that would invert the bounds of the
+ *     `std::clamp` below, where the behavior is undefined, and exactly the
+ *     values on which Java's `Math.clamp` raises `IllegalArgumentException`.
+ *     Reachable only when `dt > 0`. Constraint values in this library are
  *     validated when a Path is built, so this is a programming error rather than
  *     a runtime condition; see CPP_PORT_PLAN.md D7.
  */

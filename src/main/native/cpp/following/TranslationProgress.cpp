@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <variant>
 
-#include "bline/detail/JavaMath.hpp"
 #include "bline/path/HandoffMode.hpp"
 
 namespace bline::following {
@@ -44,7 +43,7 @@ void TranslationProgress::Advance(const wpi::math::Pose2d& pose) {
     const double threshold =
         segment.IsDegenerate()
             ? 0
-            : detail::Clamp(1 - handoff / segment.segmentLength, 0.0, 1.0);
+            : std::clamp(1 - handoff / segment.segmentLength, 0.0, 1.0);
     const bool reached =
         segment.IsDegenerate() || distance <= handoff ||
         (target.handoffMode.value() == HandoffMode::kProgress &&
@@ -166,7 +165,7 @@ double TranslationProgress::Project(const wpi::math::Translation2d& start,
   if (lengthSquared < kProjectionLengthSquaredEpsilon) {
     return 0;
   }
-  return detail::Clamp(((point.X().value() - start.X().value()) * dx +
+  return std::clamp(((point.X().value() - start.X().value()) * dx +
                         (point.Y().value() - start.Y().value()) * dy) /
                            lengthSquared,
                        0.0, 1.0);

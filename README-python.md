@@ -66,12 +66,8 @@ The pose sequence in a trace is prescribed rather than simulated, so every tick
 is an independent comparison at identical inputs and a divergence cannot compound
 into later ticks.
 
-Two things the port does not share with the other lines, both deliberate:
+One thing the port does not share with the other lines, deliberately:
 
-- **`bline/_javamath.py`** exists for the same reason `bline/detail/JavaMath.hpp`
-  does. Python's `min`/`max` disagree with Java's about signed zeros and NaN,
-  and Python has no `clamp` at all. Every case is pinned in
-  [`tests/test_javamath.py`](tests/test_javamath.py).
 - **Registering a command as an event trigger is simpler.** The C++ line has to
   park the `CommandPtr` for the life of the process and schedule by raw pointer;
   Python holds a reference in the closure, which is what Java gets from its

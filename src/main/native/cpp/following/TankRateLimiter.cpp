@@ -3,14 +3,13 @@
 
 #include "bline/following/TankRateLimiter.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
-
-#include "bline/detail/JavaMath.hpp"
 
 namespace bline::following {
 
@@ -47,7 +46,7 @@ void Positive(double value, std::string_view name) {
 double PeakLateralAcceleration(const Velocity& current, double a, double alpha,
                                double dt) {
   double lateral =
-      detail::Max(std::abs(current.forward * current.omega),
+      std::max(std::abs(current.forward * current.omega),
                   std::abs((current.forward + a * dt) *
                            (current.omega + alpha * dt)));
   const double quadratic = a * alpha;
@@ -55,7 +54,7 @@ double PeakLateralAcceleration(const Velocity& current, double a, double alpha,
     const double t =
         -(a * current.omega + alpha * current.forward) / (2 * quadratic);
     if (t > 0 && t < dt) {
-      lateral = detail::Max(
+      lateral = std::max(
           lateral,
           std::abs((current.forward + a * t) * (current.omega + alpha * t)));
     }
@@ -114,17 +113,17 @@ std::optional<Candidate> Candidates(const Velocity& current, double omega,
                                     double dt, DriveDirection direction) {
   const double alpha = (omega - current.omega) / dt;
   const double minSpeed = direction == DriveDirection::kForward
-                              ? detail::Min(0.0, current.forward)
+                              ? std::min(0.0, current.forward)
                               : -limits.speed;
   const double maxSpeed = direction == DriveDirection::kBackward
-                              ? detail::Max(0.0, current.forward)
+                              ? std::max(0.0, current.forward)
                               : limits.speed;
   // At t=0 the remaining budget bounds `a` regardless of angular acceleration.
-  const double initialBudget = std::sqrt(detail::Max(
+  const double initialBudget = std::sqrt(std::max(
       0.0, limits.acceleration * limits.acceleration -
                std::pow(current.forward * current.omega, 2)));
-  double low = detail::Max(-initialBudget, (minSpeed - current.forward) / dt);
-  double high = detail::Min(initialBudget, (maxSpeed - current.forward) / dt);
+  double low = std::max(-initialBudget, (minSpeed - current.forward) / dt);
+  double high = std::min(initialBudget, (maxSpeed - current.forward) / dt);
 
   // At t=dt the budget is a quadratic in forward acceleration a.
   const double qa = 1 + omega * omega * dt * dt;
@@ -136,8 +135,8 @@ std::optional<Candidate> Candidates(const Velocity& current, double omega,
   }
   const double centre = -current.forward * omega * omega * dt / qa;
   const double radius = std::sqrt(discriminant) / qa;
-  low = detail::Max(low, centre - radius);
-  high = detail::Min(high, centre + radius);
+  low = std::max(low, centre - radius);
+  high = std::min(high, centre + radius);
   if (low > high) {
     return std::nullopt;
   }
@@ -147,7 +146,7 @@ std::optional<Candidate> Candidates(const Velocity& current, double omega,
   const double sine = std::sin(angle);
   const double projectedSpeed = targetX * cosine + targetY * sine;
   double acceleration =
-      detail::Clamp((projectedSpeed - current.forward) / dt, low, high);
+      std::clamp((projectedSpeed - current.forward) / dt, low, high);
 
   if (!Inside(current, acceleration, alpha, dt, limits.acceleration)) {
     // Endpoint bounds can miss an interior peak. The full-step peak is convex
@@ -178,7 +177,7 @@ std::optional<Candidate> Candidates(const Velocity& current, double omega,
     }
     double feasible = anchor;
     double infeasible = acceleration;
-    const double precision = detail::Min(
+    const double precision = std::min(
         kSpeedPrecision / dt, kStepPrecisionFraction * limits.acceleration);
     for (int i = 0; i < kIntervalIterations &&
                     std::abs(feasible - infeasible) > precision;
@@ -257,41 +256,41 @@ TankRateLimiter::Result TankRateLimiter::Limit(const Velocity& current,
   // Lowered limits cannot instantly remove motion. Allow the current excess
   // while preventing any larger speed or cornering excess.
   const Limits reachable{
-      detail::Max(limits.acceleration,
+      std::max(limits.acceleration,
                   std::abs(current.forward * current.omega)),
       limits.angularAcceleration,
-      detail::Max(limits.speed, std::abs(current.forward)),
-      detail::Max(limits.omega, std::abs(current.omega))};
+      std::max(limits.speed, std::abs(current.forward)),
+      std::max(limits.omega, std::abs(current.omega))};
   const bool recovering =
       reachable.acceleration > limits.acceleration + kFeasibilityEpsilon ||
       reachable.speed > limits.speed + kFeasibilityEpsilon ||
       reachable.omega > limits.omega + kFeasibilityEpsilon;
 
-  const double requestedForward = detail::Clamp(
+  const double requestedForward = std::clamp(
       requested.forward,
       direction == DriveDirection::kForward ? 0.0 : -limits.speed,
       direction == DriveDirection::kForward ? limits.speed : 0.0);
   const double requestedOmega =
-      detail::Clamp(requested.omega, -limits.omega, limits.omega);
+      std::clamp(requested.omega, -limits.omega, limits.omega);
 
   // Only the independent forward acceleration bound prepares the request.
   // Coupled acceleration is enforced on candidates, never by rescaling it.
   const double targetForward =
-      current.forward + detail::Clamp(requestedForward - current.forward,
+      current.forward + std::clamp(requestedForward - current.forward,
                                       -limits.acceleration * dt,
                                       limits.acceleration * dt);
   const double targetAngle = (current.omega + requestedOmega) * dt / 2;
   const double targetX = targetForward * std::cos(targetAngle);
   const double targetY = targetForward * std::sin(targetAngle);
 
-  const double low = detail::Max(-reachable.omega,
+  const double low = std::max(-reachable.omega,
                                  current.omega - limits.angularAcceleration * dt);
-  const double high = detail::Min(reachable.omega,
+  const double high = std::min(reachable.omega,
                                   current.omega + limits.angularAcceleration * dt);
 
   // A stationary pivot has no translational vector error to optimize.
   if (current.forward == 0 && targetForward == 0) {
-    return Result{Velocity{0, detail::Clamp(requestedOmega, low, high)},
+    return Result{Velocity{0, std::clamp(requestedOmega, low, high)},
                   recovering};
   }
   if (requestedOmega >= low && requestedOmega <= high &&
@@ -311,7 +310,7 @@ TankRateLimiter::Result TankRateLimiter::Limit(const Velocity& current,
     if (i <= kAngularIntervals) {
       omega = low + spacing * i;
     } else if (i == kAngularIntervals + 1) {
-      omega = detail::Clamp(requestedOmega, low, high);
+      omega = std::clamp(requestedOmega, low, high);
     } else if (i == kAngularIntervals + 2) {
       omega = current.omega;
     } else if (low <= 0 && high >= 0) {
@@ -353,11 +352,11 @@ TankRateLimiter::Result TankRateLimiter::Limit(const Velocity& current,
       step /= 2;
       const double centre = local.omega;
       local = Better(local,
-                     Candidates(current, detail::Max(low, centre - step),
+                     Candidates(current, std::max(low, centre - step),
                                 requestedOmega, targetX, targetY, reachable, dt,
                                 direction));
       local = Better(local,
-                     Candidates(current, detail::Min(high, centre + step),
+                     Candidates(current, std::min(high, centre + step),
                                 requestedOmega, targetX, targetY, reachable, dt,
                                 direction));
     }

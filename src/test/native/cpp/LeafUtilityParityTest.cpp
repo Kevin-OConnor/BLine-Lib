@@ -17,7 +17,6 @@
 #include "BLineTestSupport.hpp"
 #include "bline/following/HolonomicRateLimiter.hpp"
 #include "bline/field/FlippingUtil.hpp"
-#include "bline/detail/JavaMath.hpp"
 
 using namespace wpi::units::literals;  // NOLINT(build/namespaces)
 
@@ -237,16 +236,6 @@ void Replay(const Record& f) {
     RequireMatchesJava(ParseDouble(f[12]), out.vx.value());
     RequireMatchesJava(ParseDouble(f[13]), out.vy.value());
     RequireMatchesJava(ParseDouble(f[14]), out.omega.value());
-  } else if (type == "CLAMP") {
-    RequireMatchesJava(ParseDouble(f[4]),
-                       bline::detail::Clamp(ParseDouble(f[1]), ParseDouble(f[2]),
-                                            ParseDouble(f[3])));
-  } else if (type == "MIN") {
-    RequireMatchesJava(ParseDouble(f[3]),
-                       bline::detail::Min(ParseDouble(f[1]), ParseDouble(f[2])));
-  } else if (type == "MAX") {
-    RequireMatchesJava(ParseDouble(f[3]),
-                       bline::detail::Max(ParseDouble(f[1]), ParseDouble(f[2])));
   } else {
     FAIL("unknown fixture record type");
   }

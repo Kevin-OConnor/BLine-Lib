@@ -3,11 +3,32 @@
 
 #include "bline/following/HolonomicRateLimiter.hpp"
 
+#include <algorithm>
 #include <cmath>
-
-#include "bline/detail/JavaMath.hpp"
+#include <stdexcept>
+#include <string>
+#include <string_view>
 
 namespace bline::following::HolonomicRateLimiter {
+
+namespace {
+
+/**
+ * Rejects an acceleration cap that would invert the clamp bounds below.
+ *
+ * `std::clamp` is undefined behavior when its bounds are inverted, so the
+ * caps are checked here rather than discovered there. Negative zero is a cap
+ * of -0.0, which inverts `[-max, max]`, so it is rejected alongside the
+ * ordinary negatives; +0.0 is a legitimate "hold the previous speed" cap.
+ */
+void NonNegativeCap(double value, std::string_view name) {
+  if (std::isnan(value) || std::signbit(value)) {
+    throw std::invalid_argument{
+        std::string{name} + " must be a non-negative acceleration cap"};
+  }
+}
+
+}  // namespace
 
 wpi::math::ChassisVelocities Limit(
     const wpi::math::ChassisVelocities& desiredSpeeds,
@@ -34,7 +55,7 @@ wpi::math::ChassisVelocities Limit(
       vx *= scaleFactor;
       vy *= scaleFactor;
     }
-    omega = detail::Clamp(omega, -maxAngularVelocityRadiansPerSec,
+    omega = std::clamp(omega, -maxAngularVelocityRadiansPerSec,
                           maxAngularVelocityRadiansPerSec);
   }
 
@@ -45,17 +66,22 @@ wpi::math::ChassisVelocities Limit(
         wpi::units::radians_per_second_t{omega}};
   }
 
+  NonNegativeCap(maxTranslationalAccelerationMetersPerSec2,
+                 "maxTranslationalAccelerationMetersPerSec2");
+  NonNegativeCap(maxAngularAccelerationRadiansPerSec2,
+                 "maxAngularAccelerationRadiansPerSec2");
+
   double desiredAcceleration = std::hypot(vx - lastVx, vy - lastVy) / dt;
 
-  double obtainableAcceleration = detail::Clamp(
-      desiredAcceleration, 0, maxTranslationalAccelerationMetersPerSec2);
+  double obtainableAcceleration = std::clamp(
+      desiredAcceleration, 0.0, maxTranslationalAccelerationMetersPerSec2);
 
   double theta = std::atan2(vy - lastVy, vx - lastVx);
 
   double desiredOmegaAcceleration = (omega - lastOmega) / dt;
 
   double obtainableOmegaAcceleration =
-      detail::Clamp(desiredOmegaAcceleration,
+      std::clamp(desiredOmegaAcceleration,
                     -maxAngularAccelerationRadiansPerSec2,
                     maxAngularAccelerationRadiansPerSec2);
 

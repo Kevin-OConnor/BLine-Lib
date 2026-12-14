@@ -12,8 +12,6 @@
 #include <wpi/math/geometry/Rotation2d.hpp>
 #include <wpi/math/util/MathUtil.hpp>
 
-#include "bline/detail/JavaMath.hpp"
-
 namespace bline::following {
 
 using path::PathElement;
@@ -39,7 +37,7 @@ wpi::math::Translation2d Meters(double x, double y) {
 wpi::math::Translation2d Interpolate(const wpi::math::Translation2d& start,
                                      const wpi::math::Translation2d& end,
                                      double t) {
-  const double clamped = detail::Clamp(t, 0.0, 1.0);
+  const double clamped = std::clamp(t, 0.0, 1.0);
   return Meters(
       start.X().value() + (end.X().value() - start.X().value()) * clamped,
       start.Y().value() + (end.Y().value() - start.Y().value()) * clamped);
@@ -54,7 +52,7 @@ double RotationProgress::Segment::Ratio(
   }
   const wpi::math::Translation2d delta = point - start;
   const wpi::math::Translation2d direction = end - start;
-  return detail::Clamp((delta.X().value() * direction.X().value() +
+  return std::clamp((delta.X().value() * direction.X().value() +
                         delta.Y().value() * direction.Y().value()) /
                            (length * length),
                        0.0, 1.0);
@@ -111,7 +109,7 @@ RotationProgress::RotationProgress(const std::vector<PathElement>& elements,
       m_frames.push_back(
           Frame{i,
                 owning->startS +
-                    detail::Clamp(rotation->tRatio, 0.0, 1.0) * owning->length,
+                    std::clamp(rotation->tRatio, 0.0, 1.0) * owning->length,
                 rotation->rotation.Radians().value(),
                 rotation->profiledRotation});
     }
@@ -145,7 +143,7 @@ RotationProgress::Sample RotationProgress::Update(
   }
 
   const Segment& oldSegment = m_segments[m_segmentIndex];
-  const double oldS = detail::Max(m_acceptedS, oldSegment.Project(position));
+  const double oldS = std::max(m_acceptedS, oldSegment.Project(position));
   const double oldHeading = Heading(oldS);
   const wpi::math::Translation2d movement = position - m_previousPosition;
   bool switched = false;
@@ -172,7 +170,7 @@ RotationProgress::Sample RotationProgress::Update(
     }
   }
 
-  m_acceptedS = detail::Max(oldS, m_segments[m_segmentIndex].Project(position));
+  m_acceptedS = std::max(oldS, m_segments[m_segmentIndex].Project(position));
   if (switched && m_acceptedS > oldS + kEpsilon) {
     const Frame* future = NextFrame(m_acceptedS);
     // Direct-heading targets stay immediate, as they did before.
@@ -200,8 +198,8 @@ RotationProgress::Sample RotationProgress::Update(
   const double ratio =
       next == nullptr
           ? 1
-          : detail::Clamp((m_acceptedS - startS) /
-                              detail::Max(kEpsilon, next->s - startS),
+          : std::clamp((m_acceptedS - startS) /
+                              std::max(kEpsilon, next->s - startS),
                           0.0, 1.0);
   return Sample{Heading(m_acceptedS),
                 next == nullptr ? -1 : next->elementIndex,
@@ -228,7 +226,7 @@ wpi::math::Pose2d RotationProgress::TargetPose(int elementIndex) const {
       const double ratio =
           segment.length < kEpsilon
               ? 1.0
-              : detail::Clamp((frame.s - segment.startS) / segment.length, 0.0,
+              : std::clamp((frame.s - segment.startS) / segment.length, 0.0,
                               1.0);
       return wpi::math::Pose2d{
           Interpolate(segment.start, segment.end, ratio),
@@ -276,7 +274,7 @@ double RotationProgress::Heading(double s) const {
   const double startHeading =
       previous == nullptr ? m_initialHeading : previous->theta;
   return startHeading +
-         detail::Clamp((s - startS) / (next->s - startS), 0.0, 1.0) *
+         std::clamp((s - startS) / (next->s - startS), 0.0, 1.0) *
              (next->theta - startHeading);
 }
 

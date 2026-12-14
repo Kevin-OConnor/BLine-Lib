@@ -17,7 +17,6 @@
 #include <wpi/util/mutex.hpp>
 
 #include "bline/Alerts.hpp"
-#include "bline/detail/JavaMath.hpp"
 #include "bline/path/HandoffMode.hpp"
 
 namespace bline::following {
@@ -560,7 +559,7 @@ void Follower::Execute() {  // NOLINT(readability-function-size)
   const double minOmegaRadPerSec =
       ToRadians(rotationConstraint.minVelocityDegPerSec);
   const double clampedOmega =
-      detail::Clamp(rawOmega, -maxOmegaRadPerSec, maxOmegaRadPerSec);
+      std::clamp(rawOmega, -maxOmegaRadPerSec, maxOmegaRadPerSec);
   const bool shouldApplyRotationMinimum =
       std::abs(rotationErrorRad) > ToRadians(m_endRotationTolerance);
   double omega = TranslationGuidance::MinimumMagnitude(
