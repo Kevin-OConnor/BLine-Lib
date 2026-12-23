@@ -20,7 +20,7 @@ class Vendordep2027Test {
 
         assertEquals("BLine-Lib-2027.json", compatibility.get("fileName"));
         assertEquals("2027.0.0-beta.3", compatibility.get("version"));
-        assertEquals("2027_alpha7", compatibility.get("wpilibYear"));
+        assertEquals("2027.1-1", compatibility.get("wpilibVersion"));
         assertEquals(BLINE_UUID, compatibility.get("uuid"));
         assertNotEquals(stable.get("jsonUrl"), compatibility.get("jsonUrl"));
         assertEquals(

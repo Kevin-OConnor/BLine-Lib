@@ -21,9 +21,9 @@ plugins {
     id 'java-library'
     id 'google-test'
     id 'org.wpilib.WPILibRepositoriesPlugin' version '2027.0.0'
-    id 'org.wpilib.NativeUtils' version '2027.14.3'
+    id 'org.wpilib.NativeUtils' version '2027.16.4'
     id 'org.wpilib.GradleJni' version '2027.0.0'
-    id 'org.wpilib.GradleVsCode' version '2027.0.0'
+    id 'org.wpilib.GradleVsCode' version '2027.1.0'
 }
 
 // Upstream's group and version. BLine-Lib-2027.json carries the same version
@@ -33,12 +33,16 @@ group = 'com.github.edanliahovetsky'
 version = '2027.0.0-beta.3'
 
 ext {
-    // Upstream's spelling. WPILib itself is still Alpha 7; only BLine's own
-    // version moved to beta.3.
-    wpiVersion = "2027.0.0-alpha-7"
+    // WPILib 2027 Beta 1. The version scheme changed with the beta: it is now
+    // <year>.<imageBreaking>-<wpilibBreaking>[.<nonBreaking>][-<qualifier>],
+    // which is why this does not look like the alpha strings it replaces.
+    wpiVersion = "2027.1-1.0-beta"
     // Alpha 7 replaced Jackson with avaje-jsonb across wpimath/wpilibj/tunables.
-    // This is the version WPILib 2027 Alpha 7 itself ships.
-    avajeJsonbVersion = "3.14"
+    // Still the serializer in Beta 1.
+    // Version taken from WPILib's own catalog (org.wpilib:wpilib-versions) for
+    // this release, as are the NativeUtils and GradleVsCode plugin versions
+    // above and mrcLib/opencv in config.gradle.
+    avajeJsonbVersion = "3.16"
 }
 
 // A local, not an ext property: inside a JavaCompile configuration closure the name
@@ -46,19 +50,30 @@ ext {
 var javaVersion = 25
 
 repositories {
-    maven {
-        url = "${System.getProperty('user.home')}/wpilib/2027_alpha7/maven"
-    }
-    // An all-users WPILib install puts the same tree under the Public profile
-    // instead. Declaring both means the build resolves either way; a directory
-    // that does not exist is simply an empty repository.
-    maven {
-        url = "${(System.getenv('PUBLIC') ?: 'C:/Users/Public').replace('\\', '/')}/wpilib/2027_alpha7/maven"
+    // A local WPILib install carries a full offline Maven mirror. Which release
+    // is installed changes over the season and old ones are deleted, so every
+    // 2027* install found is offered rather than one pinned directory -- a
+    // hardcoded path silently stops contributing the moment the next beta lands.
+    // An all-users install puts the same tree under the Public profile instead
+    // of the user profile, so both roots are scanned. A directory that does not
+    // exist is simply an empty repository.
+    for (String root : [System.getProperty('user.home'),
+                        (System.getenv('PUBLIC') ?: 'C:/Users/Public')]) {
+        File wpilibRoot = new File(root.replace('\\', '/'), 'wpilib')
+        (wpilibRoot.listFiles() ?: new File[0])
+            .findAll { it.isDirectory() && it.name.startsWith('2027') }
+            .sort { it.name }
+            .each { install ->
+                File mirror = new File(install, 'maven')
+                if (mirror.isDirectory()) {
+                    maven { url = mirror.toURI().toString() }
+                }
+            }
     }
     mavenCentral()
 
-    // WPILib Maven repository. Alpha 7 publishes to artifactory/release, not
-    // artifactory/release-2027, which stops at Alpha 6.
+    // WPILib Maven repository. 2027 publishes to artifactory/release, not
+    // artifactory/release-2027, which stopped at Alpha 6.
     maven {
         url = "https://frcmaven.wpi.edu/artifactory/release/"
     }

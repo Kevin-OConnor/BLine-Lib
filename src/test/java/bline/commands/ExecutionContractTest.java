@@ -11,6 +11,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.command2.Subsystem;
+import org.wpilib.hardware.hal.HAL;
+import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.command3.Command;
 import org.wpilib.command3.Mechanism;
 import org.wpilib.command3.Scheduler;
@@ -35,6 +37,17 @@ class ExecutionContractTest {
     }
 
     @BeforeEach void setup() {
+        // Beta 1's command3 scheduler refuses a command whose mechanisms are not
+        // controllable while disabled, returning ScheduleResult.RequiresUnsafeMechanisms
+        // rather than throwing -- so an unenabled robot just silently never runs the
+        // command. The v2 half of each test calls initialize/execute directly and so
+        // never noticed. Enable the robot instead of marking the test mechanism
+        // controllable-while-disabled: refusing to drive a path while disabled is
+        // correct, and the contracts under test here are about an enabled robot.
+        HAL.initialize();
+        DriverStationSim.setDsAttached(true);
+        DriverStationSim.setEnabled(true);
+        DriverStationSim.notifyNewData();
         Path.setDefaultGlobalConstraints(new Path.DefaultGlobalConstraints(4, 4, 720, 1440, .05, 2, .2));
         FollowerSession.setTimestampSupplier(() -> time);
         FollowPath.clearPendingEventTriggers();
@@ -47,6 +60,8 @@ class ExecutionContractTest {
         FollowPathV2.clearPendingEventTriggers();
         FollowerSession.setTimestampSupplier(null);
         FollowerSession.setDoubleLoggingConsumer(value -> {});
+        DriverStationSim.resetData();
+        DriverStationSim.notifyNewData();
     }
 
     private void cycle() { time += .02; scheduler.run(); }
