@@ -67,7 +67,7 @@ resolving; never delete a version directory.
 
 ## 4. Acceptance pass
 
-Neither half of this line has an Alpha 7 acceptance pass yet. A GitHub Formal
+Neither half of this line has a Beta 1 acceptance pass yet. A GitHub Formal
 Release is not authorized until both are done and recorded in `WPILIB_2027.md`
 under *Validation evidence*. A tag, a CI publish to the `maven` branch, or a
 development-branch push alone is not a Formal Release.
@@ -85,8 +85,8 @@ the real Commands v2 scheduler.
   vendordep used to surface as unresolved `wpi::cmd` symbols, and now surfaces at
   configure time instead;
 - build a `FollowPath` through `FollowPath::Builder` and schedule it;
-- deploy to real hardware running Systemcore image 14 with FIRST Driver Station
-  Alpha 7, and drive a path.
+- deploy to real hardware running Systemcore image 14 with the Beta 1 FIRST
+  Driver Station, and drive a path.
 
 **Hosting.** The offline checks confirm the tree's *layout*. They cannot confirm
 that `https://raw.githubusercontent.com/edanliahovetsky/BLine-Lib/maven/` serves

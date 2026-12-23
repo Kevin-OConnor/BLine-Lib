@@ -1,13 +1,13 @@
 # BLine-Lib 2027 beta
 
-BLine **2027.0.0-beta.3** targets **WPILib 2027.0.0-alpha-7 and Java 25**.
+BLine **2027.0.0-beta.3** targets **WPILib 2027 Beta 1 and Java 25**.
 The stable WPILib 2026 release
 remains on [`main`](https://github.com/edanliahovetsky/BLine-Lib).
-Later WPILib alphas require validation before being called supported.
+Later WPILib releases require validation before being called supported.
 
 ## Installation
 
-In a WPILib 2027.0.0-alpha-7 Java project, use **WPILib: Manage Vendor
+In a WPILib 2027 Beta 1 Java project, use **WPILib: Manage Vendor
 Libraries → Install new libraries (online)** with:
 
 ```text

@@ -1,7 +1,7 @@
 # The C++ line needs C++23: std::expected in JsonUtils.cpp, std::format in
-# Alerts.hpp. meson picks the first cpp_std value the compiler accepts, which
-# matters because MSVC has no `/std:c++23` -- its C++23 support is behind
-# `/std:c++latest`, which is what meson's 'c++latest' selects.
+# Alerts.hpp. meson picks the first cpp_std value the compiler accepts, so
+# 'c++latest' sits behind 'c++23' only as a fallback for a toolchain too old
+# to take the explicit flag.
 project('robotpy-bline', ['cpp'],
         default_options: ['warning_level=1', 'cpp_std=c++23,c++latest',
                           'b_colorout=auto', 'optimization=2', 'b_pie=true'])

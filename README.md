@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="BLine-Lib-2027.json"><img src="https://img.shields.io/badge/version-2027.0.0--beta.3-2563eb" alt="BLine 2027.0.0-beta.3"></a>
-  <a href="BLine-Lib-2027.json"><img src="https://img.shields.io/badge/WPILib-2027.0.0--alpha--7-c1121f" alt="WPILib 2027.0.0 Alpha 7"></a>
+  <a href="BLine-Lib-2027.json"><img src="https://img.shields.io/badge/WPILib-2027%20Beta%201-c1121f" alt="WPILib 2027 Beta 1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-0f766e" alt="BSD 3-Clause License"></a>
 </p>
 
@@ -12,7 +12,7 @@ built around practical tuning, quick iteration, and rapid empirical testing in
 time-constrained build-season environments.
 
 > [!IMPORTANT]
-> This is **BLine 2027.0.0-beta.3** for **WPILib 2027.0.0-alpha-7 and Java 25**,
+> This is **BLine 2027.0.0-beta.3** for **WPILib 2027 Beta 1 and Java 25**,
 > with Commands v3 and v2, swerve, tank and mecanum support.
 > Read the [2027 guide](WPILIB_2027.md) for setup and migration.
 > The `main` branch remains the stable WPILib 2026 release line.
@@ -35,7 +35,7 @@ time-constrained build-season environments.
 
 ## Installation
 
-Use a **WPILib 2027.0.0-alpha-7 Java project with Java 25** and its chosen
+Use a **WPILib 2027 Beta 1 Java project with Java 25** and its chosen
 Commands v2 or v3 framework. In WPILib VS Code, open **WPILib: Manage Vendor
 Libraries**, choose **Install new libraries (online)**, and paste:
 

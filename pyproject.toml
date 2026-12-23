@@ -16,18 +16,24 @@
 build-backend = "hatchling.build"
 requires = [
     "hatchling",
-    "semiwrap~=0.7.0",
+    # Must be the semiwrap RobotPy itself built this release with: it chooses
+    # pybind11, and an extension whose pybind11 internals version differs from
+    # the robotpy wheels gets its own type registry, so wpimath types arrive as
+    # unregistered `wpi::math::Pose2d` instead of `wpimath.Pose2d`. RobotPy moved
+    # to semiwrap 0.10.1 (pybind11 3.1, internals v12) before Beta 1; 0.9.0 and
+    # earlier pin pybind11 3.0.x, which is internals v11.
+    "semiwrap~=0.10.1",
     "hatch-meson~=0.1.2",
     # Pulls in robotpy-native-wpilib/wpimath/wpiutil, which supply both the
     # WPILib headers the C++ line includes and the pybind11 type registry that
     # makes Pose2d, Translation2d, Rotation2d, ChassisVelocities and Field2d the
     # same Python objects robot code already uses.
-    "wpilib==2027.0.0a7",
+    "wpilib==2027.1.0b1",
 ]
 
 [project]
 name = "robotpy-bline"
-# Tracks the Gradle `version` in build.gradle. The WPILib alpha that version
+# Tracks the Gradle `version` in build.gradle. The WPILib release that version
 # string encodes is pinned below instead, because PEP 440 has nowhere to put it.
 version = "0.9.1"
 description = "BLine-Lib for RobotPy"
@@ -35,11 +41,11 @@ readme = "README.md"
 license = "BSD-3-Clause"
 requires-python = ">=3.11"
 dependencies = [
-    "wpilib==2027.0.0a7",
+    "wpilib==2027.1.0b1",
     # Not optional. BLine exposes Commands v2 on its public API in every line --
     # FollowPath is a Command, and the Java build's PublicationMetadataTest
     # asserts consumers get commandsv2 transitively -- so `import bline` needs it.
-    "robotpy-commands-v2==2027.0.0a7",
+    "robotpy-commands-v2==2027.1.0b1",
 ]
 
 [[project.authors]]

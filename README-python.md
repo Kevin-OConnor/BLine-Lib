@@ -283,12 +283,12 @@ pip wheel . --no-deps -w dist
 ```
 
 pip's build isolation installs semiwrap, hatch-meson, meson, ninja and
-`wpilib==2027.0.0a7` into a throwaway environment, so nothing needs installing
+`wpilib==2027.1.0b1` into a throwaway environment, so nothing needs installing
 first. To iterate without paying for that every time, install those yourself and
 add `--no-build-isolation`:
 
 ```bash
-pip install semiwrap hatch-meson meson ninja "wpilib==2027.0.0a7"
+pip install "semiwrap~=0.10.1" hatch-meson meson ninja "wpilib==2027.1.0b1"
 pip wheel . --no-build-isolation --no-deps -w dist
 ```
 
